@@ -173,7 +173,7 @@ def main(no_input_image: bool = False) -> None:
         f"train rows={len(train_dataset):,}; val rows={len(val_dataset):,}; "
         f"feature shape={train_dataset.feature_shape}; trainable params="
         f"{sum(parameter.numel() for parameter in trainable_parameters(model)):,}; "
-        f"total params={sum(parameter.numel() for parameter in model.parameters()):,}"
+        f"captioner params={sum(parameter.numel() for parameter in model.parameters()):,}"
     )
 
     for epoch in range(start_epoch, NUM_EPOCHS):

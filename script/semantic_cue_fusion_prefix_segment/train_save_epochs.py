@@ -1,5 +1,6 @@
 """Train from scratch and save each epoch for offline validation-CIDEr selection."""
 import sys
+from time import perf_counter
 from functools import partial
 from pathlib import Path
 
@@ -31,6 +32,7 @@ from src.shared.utils import (
     create_seeded_generator, log_reproducibility, seed_worker,
     setup_reproducibility, trainable_parameters,
 )
+from src.shared.training_log import TrainingLog
 from src.shared.vocabulary import Vocabulary
 
 
@@ -90,10 +92,35 @@ def main() -> None:
         f"Semantic Cue Fusion Prefix Segment; run mode={RUN_MODE}; sort={TEXT_RAG_CAPTION_SORT_BY}; top-k={TOP_K_CAPTIONS}; "
         f"max prefix={MAX_CUE_PREFIX_LENGTH}; "
         f"batch/GPU={BATCH_SIZE}; global batch={BATCH_SIZE * accelerator.num_processes}; "
-        f"total params={sum(p.numel() for p in model.parameters()):,}; "
+        f"captioner params={sum(p.numel() for p in model.parameters()):,}; "
         f"trainable params={sum(p.numel() for p in trainable_parameters(model)):,}"
     )
+    training_log = TrainingLog(
+        PROJECT_ROOT / "training_log.json",
+        metadata={
+            "run_mode": RUN_MODE, "seed": SEED, "model_config": model_config,
+            "training_config": {
+                "num_epochs": NUM_EPOCHS, "optimizer": "AdamW", "learning_rate": LEARNING_RATE,
+                "weight_decay": WEIGHT_DECAY, "max_grad_norm": MAX_GRAD_NORM,
+                "batch_size_per_gpu": BATCH_SIZE, "global_batch_size": BATCH_SIZE * accelerator.num_processes,
+                "num_workers": NUM_WORKERS, "train_rows": len(train_dataset), "steps_per_epoch": len(train_loader),
+                "cue_text_batch_size": CUE_TEXT_BATCH_SIZE, "scheduler": lr_schedule.schedule_config,
+                "train_df_path": str(TRAIN_DF_PATH), "visual_features_path": str(TRAIN_VISUAL_FEATURES_PATH),
+                "rag_contexts_path": str(TRAIN_I2T_PATH), "vocab_path": str(VOCAB_PATH),
+            },
+            "runtime": {
+                "python": sys.version, "torch": str(torch.__version__), "cuda": torch.version.cuda,
+                "num_processes": accelerator.num_processes, "mixed_precision": accelerator.mixed_precision,
+                "gpu_name": torch.cuda.get_device_name(accelerator.device) if accelerator.device.type == "cuda" else None,
+                "num_gpus": accelerator.num_processes if accelerator.device.type == "cuda" else 0,
+            },
+            "captioner_params": sum(p.numel() for p in model.parameters()),
+            "trainable_params": sum(p.numel() for p in trainable_parameters(model)),
+        },
+        enabled=accelerator.is_main_process,
+    )
     for epoch in range(NUM_EPOCHS):
+        epoch_started = perf_counter()
         train_loss = train_one_epoch(
             model, train_loader, optimizer, vocab.pad_idx(), accelerator, cue_encoder,
             MAX_GRAD_NORM, show_progress=True, scheduler=scheduler,
@@ -109,7 +136,12 @@ def main() -> None:
                 checkpoint_path, model, epoch + 1, train_loss, model_config, vocab, SEED, accelerator,
             )
             accelerator.print(f"Saved {checkpoint_path}")
+            training_log.record_epoch(
+                epoch=epoch + 1, train_loss=train_loss, learning_rate=optimizer.param_groups[0]["lr"],
+                duration_seconds=perf_counter() - epoch_started,
+            )
         accelerator.wait_for_everyone()
+    training_log.finish()
     accelerator.print("TRAINING COMPLETE Semantic Cue Fusion Prefix Segment!")
     accelerator.wait_for_everyone()
     sys.stdout.flush()

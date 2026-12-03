@@ -306,7 +306,7 @@ class FactScriptTests(unittest.TestCase):
                 self.assertTrue(all(not key.startswith("cue_encoder") for key in checkpoint["model_state_dict"]))
                 self.assertEqual(len(encoders[0].cache), 5)
                 calls_after_train = len(tokenizer.calls)
-                with patch.multiple(generate, **common, BEAM_SIZE=2,
+                with patch.multiple(generate, **common, PROJECT_ROOT=root, BEAM_SIZE=2,
                                     TEST_DF_PATH=test_split, TEST_I2T_PATH=context,
                                     TEST_VISUAL_FEATURES_PATH=features, PREDICTIONS_PATH=root / "predictions.json"):
                     generate.main()

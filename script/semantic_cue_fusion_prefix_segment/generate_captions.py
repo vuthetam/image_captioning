@@ -6,6 +6,7 @@ from functools import partial
 from pathlib import Path
 
 import pandas as pd
+import torch
 from accelerate import Accelerator
 from torch.utils.data import DataLoader
 
@@ -18,6 +19,7 @@ from src.shared.cues.encoder import CachedCLIPCueEncoder
 from src.semantic_cue_fusion_prefix_segment.inference_rag import generate_captions
 from src.semantic_cue_fusion_prefix_segment.model import SemanticCueFusionPrefixSegmentCaptioner
 from src.shared.checkpoint import load_checkpoint
+from src.shared.inference_log import InferenceTimer, save_inference_log
 from src.shared.config import (
     SEED, VOCAB_PATH, MAX_CUE_PREFIX_LENGTH,
     BATCH_SIZE, BEAM_SIZE, BEST_CHECKPOINT_PATH, DMODEL, DROPOUT, CUE_FUSION_NLAYERS,
@@ -65,10 +67,13 @@ def main() -> None:
         f"fusion layers={CUE_FUSION_NLAYERS}; cache=lazy CPU RAM per process"
     )
     model, loader = accelerator.prepare(model, loader)
+    inference_timer = InferenceTimer(accelerator)
+    inference_timer.start()
     captions = generate_captions(
         model, loader, vocab, BEAM_SIZE, MAX_LENGTH, accelerator, cue_encoder, show_progress=True,
         include_cls_token=False,
     )
+    total_generation_seconds = inference_timer.stop()
     if accelerator.is_main_process:
         predictions = [
             {
@@ -81,6 +86,33 @@ def main() -> None:
         PREDICTIONS_PATH.parent.mkdir(parents=True, exist_ok=True)
         PREDICTIONS_PATH.write_text(json.dumps(predictions, ensure_ascii=False, indent=2), encoding="utf-8")
         accelerator.print(f"Saved {len(predictions):,} captions to {PREDICTIONS_PATH}")
+        save_inference_log(
+            PROJECT_ROOT / "inference_log.json",
+            metadata={
+                "pipeline": "semantic_cue_fusion_prefix_segment", "run_mode": RUN_MODE, "seed": SEED,
+                "checkpoint_path": str(BEST_CHECKPOINT_PATH), "checkpoint_epoch": epoch,
+                "test_df_path": str(TEST_DF_PATH), "visual_features_path": str(TEST_VISUAL_FEATURES_PATH),
+                "rag_contexts_path": str(TEST_I2T_PATH), "vocab_path": str(VOCAB_PATH),
+                "predictions_path": str(PREDICTIONS_PATH), "visual_encoder_model": VISUAL_ENCODER_MODEL,
+                "generation_config": {
+                    "batch_size_per_gpu": BATCH_SIZE, "num_workers": NUM_WORKERS,
+                    "beam_size": BEAM_SIZE, "max_length": MAX_LENGTH, "length_penalty": 1.0,
+                    "top_k": TOP_K_CAPTIONS, "caption_sort_by": TEXT_RAG_CAPTION_SORT_BY,
+                    "fusion_layers": CUE_FUSION_NLAYERS, "cue_text_batch_size": CUE_TEXT_BATCH_SIZE,
+                    "max_prefix_length": MAX_CUE_PREFIX_LENGTH,
+                },
+                "runtime": {
+                    "python": sys.version, "torch": str(torch.__version__), "cuda": torch.version.cuda,
+                    "num_processes": accelerator.num_processes, "mixed_precision": accelerator.mixed_precision,
+                    "gpu_name": torch.cuda.get_device_name(accelerator.device) if accelerator.device.type == "cuda" else None,
+                    "num_gpus": accelerator.num_processes if accelerator.device.type == "cuda" else 0,
+                },
+                "measurement_scope": "generation_with_precomputed_features_and_contexts",
+                "cache_policy": "lazy_cpu_per_process_initially_empty", "warmup_batches": 0,
+            },
+            total_generation_seconds=total_generation_seconds, num_images=len(captions),
+        )
+        accelerator.print(f"Generation time={total_generation_seconds:.3f}s; log={PROJECT_ROOT / 'inference_log.json'}")
     accelerator.wait_for_everyone()
     sys.stdout.flush()
     os._exit(0)

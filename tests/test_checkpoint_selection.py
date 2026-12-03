@@ -129,13 +129,13 @@ class CheckpointSelectionTests(unittest.TestCase):
                 )
                 if pipeline in {"semantic_cue_fusion_prefix", "semantic_cue_fusion_prefix_segment"}:
                     common["MAX_CUE_PREFIX_LENGTH"] = 12
-                training = dict(common, NUM_EPOCHS=1, RUN_CHECKPOINT_DIR=root / "checkpoints",
+                training = dict(common, PROJECT_ROOT=root, NUM_EPOCHS=1, RUN_CHECKPOINT_DIR=root / "checkpoints",
                                 TRAIN_DF_PATH=split, TRAIN_I2T_PATH=context, TRAIN_VISUAL_FEATURES_PATH=features)
                 selection = {name: value for name, value in common.items() if hasattr(select, name)}
                 selection.update(BEAM_SIZE=2, RUN_CHECKPOINT_DIR=training["RUN_CHECKPOINT_DIR"],
                                  BEST_CHECKPOINT_PATH=root / "best.pth", VAL_GROUPED_DF_PATH=grouped_path,
                                  VAL_I2T_PATH=context, VAL_VISUAL_FEATURES_PATH=features)
-                generation = dict(common, BEAM_SIZE=2, BEST_CHECKPOINT_PATH=root / "best.pth",
+                generation = dict(common, PROJECT_ROOT=root, BEAM_SIZE=2, BEST_CHECKPOINT_PATH=root / "best.pth",
                                   PREDICTIONS_PATH=root / "predictions.json", TEST_DF_PATH=grouped_path,
                                   TEST_I2T_PATH=context, TEST_VISUAL_FEATURES_PATH=features)
                 for module, settings in [(train, training), (select, selection), (generate, generation)]:
@@ -155,6 +155,24 @@ class CheckpointSelectionTests(unittest.TestCase):
                 checkpoint = torch.load(path, weights_only=True)
                 self.assertEqual(checkpoint["seed"], 42)
                 self.assertEqual(checkpoint["vocab_state"], vocab.to_state())
+                training_log_path = root / "training_log.json"
+                self.assertFalse((training["RUN_CHECKPOINT_DIR"] / "training_log.json").exists())
+                training_log = json.loads(training_log_path.read_text(encoding="utf-8"))
+                self.assertEqual(training_log["status"], "completed")
+                self.assertEqual(training_log["seed"], 42)
+                self.assertEqual(training_log["model_config"], checkpoint["model_config"])
+                self.assertEqual(training_log["training_config"]["num_workers"], 0)
+                self.assertEqual(training_log["training_config"]["global_batch_size"], 2)
+                self.assertEqual(training_log["training_config"]["steps_per_epoch"], 1)
+                self.assertIsNone(training_log["runtime"]["gpu_name"])
+                self.assertEqual(training_log["runtime"]["num_gpus"], 0)
+                self.assertEqual(len(training_log["epochs"]), 1)
+                epoch_log = training_log["epochs"][0]
+                self.assertEqual(epoch_log["epoch"], 1)
+                self.assertEqual(epoch_log["train_loss"], checkpoint["train_loss"])
+                self.assertGreaterEqual(epoch_log["duration_seconds"], 0)
+                self.assertGreater(epoch_log["learning_rate"], 0)
+                self.assertNotIn("val_loss", epoch_log)
                 self.assertNotIn("optimizer_state_dict", checkpoint)
                 self.assertNotIn("scheduler_state_dict", checkpoint)
                 self.assertNotIn("best_val_loss", checkpoint)
@@ -171,8 +189,10 @@ class CheckpointSelectionTests(unittest.TestCase):
                     trained_model = self.accelerator.unwrap_model(train_epoch.call_args.args[0])
                     self.assertIsNotNone(trained_model.decoder.raw_alpha.grad)
                     self.assertTrue(torch.isfinite(trained_model.decoder.raw_alpha.grad).all())
+                    self.assertEqual(epoch_log["alpha"], trained_model.decoder.alpha.item())
                 with self.assertRaisesRegex(FileExistsError, "already exist"):
                     train.main()
+                self.assertEqual(json.loads(training_log_path.read_text(encoding="utf-8")), training_log)
 
                 checkpoint["epoch"] = 2
                 torch.save(checkpoint, path.with_name("epoch_02.pth"))
@@ -198,6 +218,21 @@ class CheckpointSelectionTests(unittest.TestCase):
                 predictions = json.loads((root / "predictions.json").read_text())
                 self.assertEqual([row["imgid"] for row in predictions], [7, 8])
                 self.assertEqual([row["cocoid"] for row in predictions], [101, 202])
+                inference_log = json.loads((root / "inference_log.json").read_text(encoding="utf-8"))
+                self.assertEqual(inference_log["pipeline"], pipeline)
+                self.assertEqual(inference_log["checkpoint_epoch"], 2)
+                self.assertEqual(inference_log["num_images"], 2)
+                self.assertEqual(inference_log["seed"], 42)
+                self.assertEqual(inference_log["generation_config"]["beam_size"], 2)
+                self.assertEqual(inference_log["generation_config"]["num_workers"], 0)
+                self.assertEqual(inference_log["cache_policy"], "lazy_cpu_per_process_initially_empty")
+                self.assertEqual(inference_log["warmup_batches"], 0)
+                self.assertIsNone(inference_log["runtime"]["gpu_name"])
+                self.assertEqual(inference_log["runtime"]["num_gpus"], 0)
+                self.assertGreater(inference_log["total_generation_seconds"], 0)
+                self.assertAlmostEqual(inference_log["seconds_per_image"], inference_log["total_generation_seconds"] / 2)
+                if "prefix" in pipeline:
+                    self.assertEqual(inference_log["generation_config"]["max_prefix_length"], 12)
                 for name, value in text_model.state_dict().items():
                     torch.testing.assert_close(value, initial_text[name], rtol=0, atol=0)
 

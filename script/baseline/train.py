@@ -136,6 +136,7 @@ def main() -> None:
     
     accelerator.print(
         f"train rows={len(train_dataset):,}; val rows={len(val_dataset):,}; "
+        f"captioner params={sum(p.numel() for p in model.parameters()):,}; "
         f"feature shape={train_dataset.feature_shape}; trainable params="
         f"{sum(parameter.numel() for parameter in trainable_parameters(model)):,}"
     )

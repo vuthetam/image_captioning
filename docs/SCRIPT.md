@@ -1137,6 +1137,61 @@ epoch, train loss, cấu hình model/retrieval, vocabulary và seed. Quy trình 
 validation loss, optimizer/scheduler trong checkpoint và `last_checkpoint.pth`.
 Các file trọng số dùng được để khởi tạo giai đoạn fine-tune hoặc học tăng cường.
 
+Bốn script `train_save_epochs.py` tự ghi `training_log.json` tại root project,
+cùng cấp với `src` và `script`. Mỗi lần train mới tạo lại file log này.
+File chứa seed, cấu hình model/retrieval, optimizer,
+scheduler, batch size, đường dẫn dữ liệu/vocabulary, `captioner_params` (tổng tham số
+captioner), `trainable_params` (tham số được huấn luyện), phiên bản môi trường
+và Git commit nếu có. Sau mỗi epoch, main process cập nhật train loss, learning rate
+và thời gian epoch (gồm lưu checkpoint); Token Bias ghi thêm alpha.
+Trong `runtime`, `gpu_name` tự nhận diện tên GPU của main process; `num_gpus`
+ghi số GPU dùng trong job CUDA/DDP với một process/GPU. Chạy CPU ghi `null` và `0`.
+`total_epoch_seconds` ghi tổng `duration_seconds` của các epoch đã hoàn tất,
+đơn vị giây, được cập nhật mỗi lần ghi log.
+Trạng thái ban đầu là `running`, kết thúc thành công chuyển thành `completed`.
+Nếu quá trình dừng, log các epoch đã hoàn tất vẫn được giữ. Không tính thêm val loss;
+validation CIDEr vẫn nằm trong `checkpoint_scores.json` sau bước chọn checkpoint.
+
+Để lưu cả console, chạy qua `tee` trên Bash/Kaggle (đường dẫn tương đối tính từ
+thư mục project):
+
+```bash
+set -o pipefail
+PYTHONUNBUFFERED=1 accelerate launch script/semantic_cue_fusion/train_save_epochs.py 2>&1 | tee training.log
+```
+
+Chạy lệnh trên từ root project để `training.log` cũng được tạo ngay tại root;
+`tee` vừa hiển thị vừa ghi
+stdout/stderr, gồm cả warnings và lỗi. Có thể thay đường dẫn sau `tee` để lưu file
+ở nơi khác. Khi dùng cell Kaggle, thêm `%%bash` ở đầu cell. Thay tên thư mục script
+để áp dụng cho Prefix, Prefix Segment hoặc Token Bias. Các script `train.py` chọn
+checkpoint bằng val loss giữ nguyên.
+
+Các script `generate_captions.py` của bốn pipeline trên tự ghi `inference_log.json`
+tại root project sau khi lưu predictions thành công. Log chứa checkpoint/epoch,
+seed, số ảnh duy nhất, cấu hình generation, GPU/mixed precision,
+`total_generation_seconds` và `seconds_per_image` (tổng thời gian chia số ảnh).
+
+Phạm vi đo là hàm generate với visual features và retrieval contexts có sẵn:
+gồm đọc features theo batch, chuyển dữ liệu, cache/CLIP Text encoding khi cache miss,
+fusion, beam search và gather captions. Không gồm khởi tạo dataset/context/prefix,
+tải model/checkpoint, trích đặc trưng ảnh, retrieval/reranking đã làm trước,
+ghi predictions JSON hoặc chấm metrics. Cache bắt đầu rỗng ở mỗi process;
+không chạy warm-up batch, nên thời gian lượt đầu vẫn được tính.
+
+Các process/GPU đồng bộ ở đầu phép đo; cuối phép đo chờ GPU hoàn tất và lấy
+thời gian lớn nhất giữa các process. Chỉ main process ghi JSON. Đây là generation
+time trên đầu vào trích sẵn, không phải end-to-end latency từ ảnh thô.
+`seconds_per_image` là trung bình theo batch, không phải latency chạy batch size 1.
+File log được ghi đè ở lần generate tiếp theo.
+
+Lưu console inference bằng lệnh chạy từ root project:
+
+```bash
+set -o pipefail
+PYTHONUNBUFFERED=1 accelerate launch script/semantic_cue_fusion/generate_captions.py 2>&1 | tee inference.log
+```
+
 `select_checkpoint.py` sinh một caption cho mỗi ảnh validation ở từng epoch bằng
 beam search hiện tại, dùng `BEAM_SIZE`, `MAX_LENGTH` và length penalty `1.0`, giống
 script generate test. References được PTB-tokenize một lần, chỉ chấm CIDEr.
