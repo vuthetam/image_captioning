@@ -3,20 +3,20 @@ import math
 import torch
 from torch import Tensor, nn
 
-from src.fact_fusion.models import FactRAGCaptioner
+from src.semantic_cue_fusion.models import SemanticCueFusionCaptioner
 from src.shared.decoder import PositionalEncoding
 
 
-class FactTokenRAGCaptioner(FactRAGCaptioner):
-    """Append contextualized fact tokens to unchanged image-fact fusion memory."""
+class FactTokenRAGCaptioner(SemanticCueFusionCaptioner):
+    """Append contextualized cue tokens to unchanged image-cue fusion memory."""
 
     def __init__(self, vocab_size: int, d_model: int, nheads: int, nlayers: int,
                  dropout: float, max_length: int, pad_idx: int,
-                 visual_feature_dim: int, fact_feature_dim: int, context_layers: int,
+                 visual_feature_dim: int, cue_feature_dim: int, context_layers: int,
                  max_context_length: int, fusion_layers: int = 1):
         super().__init__(
             vocab_size, d_model, nheads, nlayers, dropout, max_length, pad_idx,
-            visual_feature_dim, fact_feature_dim, fusion_layers,
+            visual_feature_dim, cue_feature_dim, fusion_layers,
         )
         self.context_pos_encoding = PositionalEncoding(d_model, max_context_length)
         encoder_layer = nn.TransformerEncoderLayer(
@@ -26,16 +26,16 @@ class FactTokenRAGCaptioner(FactRAGCaptioner):
             encoder_layer, num_layers=context_layers, enable_nested_tensor=False,
         )
 
-    def encode_memory(self, visual_inputs: Tensor, fact_features: Tensor,
-                      fact_attention_mask: Tensor, rag_input_ids: Tensor,
+    def encode_memory(self, visual_inputs: Tensor, cue_features: Tensor,
+                      cue_attention_mask: Tensor, rag_input_ids: Tensor,
                       rag_attention_mask: Tensor, include_cls_token: bool = False
                       ) -> tuple[Tensor, Tensor]:
         if rag_input_ids.ndim != 2 or rag_input_ids.shape != rag_attention_mask.shape:
-            raise ValueError("Fact context IDs and attention mask must align.")
+            raise ValueError("Cue context IDs and attention mask must align.")
         if rag_input_ids.size(0) != visual_inputs.size(0):
-            raise ValueError("Visual and fact context batch sizes must match.")
+            raise ValueError("Visual and cue context batch sizes must match.")
         fused_memory = super().encode_memory(
-            visual_inputs, fact_features, fact_attention_mask,
+            visual_inputs, cue_features, cue_attention_mask,
             include_cls_token=include_cls_token,
         )
         visual_padding_mask = torch.zeros(
@@ -65,10 +65,10 @@ class FactTokenRAGCaptioner(FactRAGCaptioner):
         return memory, memory_padding_mask
 
     def forward(self, visual_inputs: Tensor, input_ids: Tensor, attention_mask: Tensor,
-                fact_features: Tensor, fact_attention_mask: Tensor, rag_input_ids: Tensor,
+                cue_features: Tensor, cue_attention_mask: Tensor, rag_input_ids: Tensor,
                 rag_attention_mask: Tensor, include_cls_token: bool = False) -> Tensor:
         memory, memory_padding_mask = self.encode_memory(
-            visual_inputs, fact_features, fact_attention_mask, rag_input_ids, rag_attention_mask,
+            visual_inputs, cue_features, cue_attention_mask, rag_input_ids, rag_attention_mask,
             include_cls_token=include_cls_token,
         )
         return self.decoder(

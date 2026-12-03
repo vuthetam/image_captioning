@@ -3,15 +3,15 @@ from pathlib import Path
 import pyarrow.parquet as pq
 import torch
 
-from src.fact_token.dataset import encode_fact_context
+from src.fact_token.dataset import encode_cue_context
 from src.shared.dataset import rag_caption_order
-from src.shared.facts.dataset import RAGFeatureDataset as FactFeatureDataset, normalize_fact
+from src.shared.cues.dataset import RAGFeatureDataset as CueFeatureDataset, normalize_cue
 from src.shared.vocabulary import Vocabulary
 
 
 def load_attribute_context_lookup(context_path: str | Path, top_k: int,
                                   caption_sort_by: str = "itm"):
-    """Select attribute facts per caption using the same ranking as fusion."""
+    """Select attribute cues per caption using the same ranking as fusion."""
     if top_k < 1:
         raise ValueError("top_k must be positive.")
     if caption_sort_by not in {"clip", "itm"}:
@@ -35,25 +35,25 @@ def load_attribute_context_lookup(context_path: str | Path, top_k: int,
         if not isinstance(attributes, list) or len(attributes) != len(captions):
             raise ValueError(f"attribute_texts must align with captions for imgid={imgid}: {context_path}")
         if any(not isinstance(group, list) for group in attributes):
-            raise ValueError(f"attribute_texts must contain fact lists for imgid={imgid}: {context_path}")
+            raise ValueError(f"attribute_texts must contain cue lists for imgid={imgid}: {context_path}")
         order = rag_caption_order(
             len(captions), caption_sort_by, row.get("itm_scores"),
             f"for imgid={imgid}: {context_path}",
         )
-        caption_fact_groups = []
+        caption_cue_groups = []
         for caption_index in order[:top_k]:
-            facts = []
+            cues = []
             for text in attributes[caption_index]:
-                fact = normalize_fact(text)
-                if fact:
-                    facts.append(fact)
-            caption_fact_groups.append(facts)
-        context_lookup[imgid] = caption_fact_groups
+                cue = normalize_cue(text)
+                if cue:
+                    cues.append(cue)
+            caption_cue_groups.append(cues)
+        context_lookup[imgid] = caption_cue_groups
     return context_lookup
 
 
-class RAGFeatureDataset(FactFeatureDataset):
-    """Return all fusion facts and supplementary attribute token IDs."""
+class RAGFeatureDataset(CueFeatureDataset):
+    """Return all fusion cues and supplementary attribute token IDs."""
 
     def __init__(self, df, vocab: Vocabulary, features_path: str | Path,
                  rag_contexts_path: str | Path, tokens_per_caption: int, top_k: int,
@@ -67,11 +67,11 @@ class RAGFeatureDataset(FactFeatureDataset):
         self.context_lookup = load_attribute_context_lookup(rag_contexts_path, top_k, caption_sort_by)
 
     def __getitem__(self, index):
-        visual_inputs, facts, imgid = super().__getitem__(index)
-        rag_input_ids, rag_attention_mask = encode_fact_context(
+        visual_inputs, cues, imgid = super().__getitem__(index)
+        rag_input_ids, rag_attention_mask = encode_cue_context(
             self.context_lookup[imgid], self.vocab, self.tokens_per_caption, self.top_k,
         )
-        return visual_inputs, facts, rag_input_ids, rag_attention_mask, imgid
+        return visual_inputs, cues, rag_input_ids, rag_attention_mask, imgid
 
 
 class RAGFeatureCaptionDataset(RAGFeatureDataset):
@@ -85,9 +85,9 @@ class RAGFeatureCaptionDataset(RAGFeatureDataset):
         self.max_length = max_length
 
     def __getitem__(self, index):
-        visual_inputs, facts, rag_input_ids, rag_attention_mask, _ = super().__getitem__(index)
+        visual_inputs, cues, rag_input_ids, rag_attention_mask, _ = super().__getitem__(index)
         row = self.dataframe.iloc[index]
         input_ids, attention_mask = self.vocab.encode_from_tokens(row["tokens"], self.max_length)
         input_ids = torch.tensor(input_ids, dtype=torch.long)
         attention_mask = torch.tensor(attention_mask, dtype=torch.long)
-        return visual_inputs, input_ids, attention_mask, facts, rag_input_ids, rag_attention_mask
+        return visual_inputs, input_ids, attention_mask, cues, rag_input_ids, rag_attention_mask

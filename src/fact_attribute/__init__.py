@@ -1,1 +1,1 @@
-"""Image-fact fusion with supplementary attribute tokens."""
+"""Image-cue fusion with supplementary attribute tokens."""

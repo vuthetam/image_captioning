@@ -11,15 +11,15 @@ PROJECT_ROOT = Path(__file__).resolve().parents[2]
 if str(PROJECT_ROOT) not in sys.path:
     sys.path.insert(0, str(PROJECT_ROOT))
 
-from src.shared.facts.dataset import RAGFeatureCaptionDataset, collate_fact_batch
-from src.shared.facts.encoder import CachedCLIPFactEncoder
+from src.shared.cues.dataset import RAGFeatureCaptionDataset, collate_cue_batch
+from src.shared.cues.encoder import CachedCLIPCueEncoder
 from src.fact_fusion_token_bias.engine_rag import train_one_epoch
 from src.fact_fusion_token_bias.model import FactFusionTokenBiasCaptioner
 from src.shared.checkpoint import save_epoch_checkpoint
 from src.shared.config import (
     SEED,
-    BATCH_SIZE, RUN_CHECKPOINT_DIR, RETRIEVAL_OPENCLIP_MODEL_ID, RAG_CONTEXTS_SUBDIR, DMODEL, DROPOUT, FACT_FUSION_NLAYERS,
-    FACT_TEXT_BATCH_SIZE, LEARNING_RATE, MAX_GRAD_NORM,
+    BATCH_SIZE, RUN_CHECKPOINT_DIR, RETRIEVAL_OPENCLIP_MODEL_ID, RAG_CONTEXTS_SUBDIR, DMODEL, DROPOUT, CUE_FUSION_NLAYERS,
+    CUE_TEXT_BATCH_SIZE, LEARNING_RATE, MAX_GRAD_NORM,
     MAX_LENGTH, MIN_LR_RATIO, NHEADS, NLAYERS, NUM_EPOCHS, NUM_WORKERS, RUN_MODE,
     TEXT_RAG_CAPTION_SORT_BY, TOP_K_CAPTIONS, TRAIN_DF_PATH, TRAIN_I2T_PATH,
     TRAIN_VISUAL_FEATURES_PATH,
@@ -33,12 +33,12 @@ from src.shared.utils import (
 from src.shared.vocabulary import Vocabulary
 
 
-def build_model_config(visual_feature_dim, fact_feature_dim, vocab):
+def build_model_config(visual_feature_dim, cue_feature_dim, vocab):
     model_kwargs = dict(
         vocab_size=len(vocab), d_model=DMODEL, nheads=NHEADS, nlayers=NLAYERS,
         dropout=DROPOUT, max_length=MAX_LENGTH, pad_idx=vocab.pad_idx(),
         visual_feature_dim=visual_feature_dim,
-        fact_feature_dim=fact_feature_dim, fusion_layers=FACT_FUSION_NLAYERS,
+        cue_feature_dim=cue_feature_dim, fusion_layers=CUE_FUSION_NLAYERS,
         initial_alpha=0.3,
     )
     return {
@@ -64,14 +64,14 @@ def main() -> None:
     )
     train_loader = DataLoader(
         train_dataset, batch_size=BATCH_SIZE, shuffle=True, num_workers=NUM_WORKERS,
-        pin_memory=True, drop_last=True, collate_fn=collate_fact_batch,
+        pin_memory=True, drop_last=True, collate_fn=collate_cue_batch,
         worker_init_fn=seed_worker, generator=create_seeded_generator(SEED),
     )
     # Each rank owns its frozen text tower and lazy CPU cache.
     with accelerator.main_process_first():
-        fact_encoder = CachedCLIPFactEncoder(VISUAL_ENCODER_MODEL, accelerator.device, FACT_TEXT_BATCH_SIZE)
+        cue_encoder = CachedCLIPCueEncoder(VISUAL_ENCODER_MODEL, accelerator.device, CUE_TEXT_BATCH_SIZE)
 
-    model_config = build_model_config(train_dataset.feature_shape[-1], fact_encoder.output_dim, vocab)
+    model_config = build_model_config(train_dataset.feature_shape[-1], cue_encoder.output_dim, vocab)
     model = FactFusionTokenBiasCaptioner(**model_config["model_kwargs"])
     optimizer = torch.optim.AdamW(trainable_parameters(model), lr=LEARNING_RATE, weight_decay=WEIGHT_DECAY)
     train_loader = accelerator.prepare(train_loader)
@@ -81,14 +81,14 @@ def main() -> None:
     )
     model, optimizer, scheduler = accelerator.prepare(model, optimizer, lr_schedule)
     accelerator.print(
-        f"Fact Fusion Token Bias; run mode={RUN_MODE}; sort={TEXT_RAG_CAPTION_SORT_BY}; top-k={TOP_K_CAPTIONS}; "
+        f"Cue Fusion Token Bias; run mode={RUN_MODE}; sort={TEXT_RAG_CAPTION_SORT_BY}; top-k={TOP_K_CAPTIONS}; "
         f"batch/GPU={BATCH_SIZE}; global batch={BATCH_SIZE * accelerator.num_processes}; "
         f"total params={sum(p.numel() for p in model.parameters()):,}; "
         f"trainable params={sum(p.numel() for p in trainable_parameters(model)):,}"
     )
     for epoch in range(NUM_EPOCHS):
         train_loss = train_one_epoch(
-            model, train_loader, optimizer, vocab, accelerator, fact_encoder,
+            model, train_loader, optimizer, vocab, accelerator, cue_encoder,
             MAX_GRAD_NORM, show_progress=True, scheduler=scheduler,
             include_cls_token=False,
         )
@@ -104,7 +104,7 @@ def main() -> None:
             )
             accelerator.print(f"Saved {checkpoint_path}")
         accelerator.wait_for_everyone()
-    accelerator.print("TRAINING COMPLETE Fact Fusion Token Bias!")
+    accelerator.print("TRAINING COMPLETE Cue Fusion Token Bias!")
     accelerator.wait_for_everyone()
     sys.stdout.flush()
 

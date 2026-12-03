@@ -10,8 +10,8 @@ PROJECT_ROOT = Path(__file__).resolve().parents[2]
 if str(PROJECT_ROOT) not in sys.path:
     sys.path.insert(0, str(PROJECT_ROOT))
 
-from src.shared.facts.dataset import RAGFeatureDataset, collate_fact_batch
-from src.shared.facts.encoder import CachedCLIPFactEncoder
+from src.shared.cues.dataset import RAGFeatureDataset, collate_cue_batch
+from src.shared.cues.encoder import CachedCLIPCueEncoder
 from src.fact_fusion_token_bias.inference_rag import generate_captions
 from src.fact_fusion_token_bias.model import FactFusionTokenBiasCaptioner
 from script.fact_fusion_token_bias.train_save_epochs import build_model_config
@@ -19,7 +19,7 @@ from src.shared.checkpoint_selection import ValidationCider, load_epoch_weights,
 from src.shared.config import (
     SEED,
     BATCH_SIZE, BEAM_SIZE, BEST_CHECKPOINT_PATH, RUN_CHECKPOINT_DIR,
-    FACT_TEXT_BATCH_SIZE, MAX_LENGTH, NUM_WORKERS,
+    CUE_TEXT_BATCH_SIZE, MAX_LENGTH, NUM_WORKERS,
     VAL_GROUPED_DF_PATH, VAL_I2T_PATH, VAL_VISUAL_FEATURES_PATH,
     TEXT_RAG_CAPTION_SORT_BY, TOP_K_CAPTIONS, VISUAL_ENCODER_MODEL, VOCAB_PATH,
 )
@@ -42,11 +42,11 @@ def main() -> None:
     )
     loader = DataLoader(
         dataset, batch_size=BATCH_SIZE, shuffle=False, num_workers=NUM_WORKERS,
-        pin_memory=True, collate_fn=collate_fact_batch,
+        pin_memory=True, collate_fn=collate_cue_batch,
     )
     with accelerator.main_process_first():
-        fact_encoder = CachedCLIPFactEncoder(VISUAL_ENCODER_MODEL, accelerator.device, FACT_TEXT_BATCH_SIZE)
-    model_config = build_model_config(dataset.feature_shape[-1], fact_encoder.output_dim, vocab)
+        cue_encoder = CachedCLIPCueEncoder(VISUAL_ENCODER_MODEL, accelerator.device, CUE_TEXT_BATCH_SIZE)
+    model_config = build_model_config(dataset.feature_shape[-1], cue_encoder.output_dim, vocab)
     model = FactFusionTokenBiasCaptioner(**model_config["model_kwargs"])
     model, loader = accelerator.prepare(model, loader)
     scorer = ValidationCider(val_df) if accelerator.is_main_process else None
@@ -55,7 +55,7 @@ def main() -> None:
         epoch = load_epoch_weights(checkpoint_path, accelerator.unwrap_model(model), vocab, model_config)
         accelerator.print(f"Generating validation captions for epoch {epoch:02d}")
         captions = generate_captions(
-            model, loader, vocab, BEAM_SIZE, MAX_LENGTH, accelerator, fact_encoder,
+            model, loader, vocab, BEAM_SIZE, MAX_LENGTH, accelerator, cue_encoder,
             length_penalty=1.0, show_progress=True, include_cls_token=False,
         )
         score = scorer.compute(captions) if accelerator.is_main_process else 0.0

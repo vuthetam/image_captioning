@@ -6,13 +6,13 @@ import pyarrow.parquet as pq
 from torch.utils.data import default_collate
 
 from src.shared.dataset import rag_caption_order
-from src.shared.facts.dataset import RAGFeatureDataset as FactFeatureDataset
+from src.shared.cues.dataset import RAGFeatureDataset as CueFeatureDataset
 from src.shared.vocabulary import Vocabulary
 
 
 def load_caption_context_lookup(context_path: str | Path, top_k: int,
                                 caption_sort_by: str = "itm"):
-    """Select original caption tokens using the same ordering as fact retrieval."""
+    """Select original caption tokens using the same ordering as cue retrieval."""
     if top_k < 1:
         raise ValueError("top_k must be positive.")
     if caption_sort_by not in {"clip", "itm"}:
@@ -68,8 +68,8 @@ def encode_rag_context(
     return token_ids, attention_mask
 
 
-class RAGFeatureDataset(FactFeatureDataset):
-    """Return patches, facts and caption tokens selected from the same top K."""
+class RAGFeatureDataset(CueFeatureDataset):
+    """Return patches, cues and caption tokens selected from the same top K."""
 
     def __init__(self, df, vocab: Vocabulary, features_path: str | Path,
                  rag_contexts_path: str | Path, max_context_length: int, top_k: int,
@@ -86,11 +86,11 @@ class RAGFeatureDataset(FactFeatureDataset):
                 raise ValueError(f"No caption context tokens selected for imgid={imgid}.")
 
     def __getitem__(self, index):
-        visual_inputs, facts, imgid = super().__getitem__(index)
+        visual_inputs, cues, imgid = super().__getitem__(index)
         rag_input_ids, rag_attention_mask = encode_rag_context(
             self.caption_lookup[imgid], self.vocab, self.max_context_length, self.top_k,
         )
-        return visual_inputs, facts, rag_input_ids, rag_attention_mask, imgid
+        return visual_inputs, cues, rag_input_ids, rag_attention_mask, imgid
 
 
 class RAGFeatureCaptionDataset(RAGFeatureDataset):
@@ -104,30 +104,30 @@ class RAGFeatureCaptionDataset(RAGFeatureDataset):
         self.max_length = max_length
 
     def __getitem__(self, index):
-        visual_inputs, facts, rag_input_ids, rag_attention_mask, _ = super().__getitem__(index)
+        visual_inputs, cues, rag_input_ids, rag_attention_mask, _ = super().__getitem__(index)
         row = self.dataframe.iloc[index]
         input_ids, attention_mask = self.vocab.encode_from_tokens(row["tokens"], self.max_length)
         input_ids = torch.tensor(input_ids, dtype=torch.long)
         attention_mask = torch.tensor(attention_mask, dtype=torch.long)
-        return visual_inputs, input_ids, attention_mask, facts, rag_input_ids, rag_attention_mask
+        return visual_inputs, input_ids, attention_mask, cues, rag_input_ids, rag_attention_mask
 
 
-def collate_fact_batch(samples):
-    """Stack tensors while preserving each sample's variable-length fact list."""
+def collate_cue_batch(samples):
+    """Stack tensors while preserving each sample's variable-length cue list."""
     if len(samples[0]) == 5:
-        visual_inputs, facts, rag_input_ids, rag_attention_mask, imgids = zip(*samples)
+        visual_inputs, cues, rag_input_ids, rag_attention_mask, imgids = zip(*samples)
         visual_inputs = default_collate(visual_inputs)
-        facts = list(facts)
+        cues = list(cues)
         rag_input_ids = default_collate(rag_input_ids)
         rag_attention_mask = default_collate(rag_attention_mask)
         imgids = default_collate(imgids)
-        return visual_inputs, facts, rag_input_ids, rag_attention_mask, imgids
+        return visual_inputs, cues, rag_input_ids, rag_attention_mask, imgids
 
-    visual_inputs, input_ids, attention_mask, facts, rag_input_ids, rag_attention_mask = zip(*samples)
+    visual_inputs, input_ids, attention_mask, cues, rag_input_ids, rag_attention_mask = zip(*samples)
     visual_inputs = default_collate(visual_inputs)
     input_ids = default_collate(input_ids)
     attention_mask = default_collate(attention_mask)
-    facts = list(facts)
+    cues = list(cues)
     rag_input_ids = default_collate(rag_input_ids)
     rag_attention_mask = default_collate(rag_attention_mask)
-    return visual_inputs, input_ids, attention_mask, facts, rag_input_ids, rag_attention_mask
+    return visual_inputs, input_ids, attention_mask, cues, rag_input_ids, rag_attention_mask

@@ -10,7 +10,7 @@ Tên script sinh caption thống nhất là `generate_captions.py` trong thư m�
 | Image RAG | `script/image_rag/generate_captions.py` |
 | Text RAG | `script/text_rag/generate_captions.py` |
 | Multimodal RAG | `script/multimodal_rag/generate_captions.py` |
-| Fact RAG | `script/fact_rag/generate_captions.py` |
+| Semantic Cue Fusion | `script/semantic_cue_fusion/generate_captions.py` |
 
 Mã nguồn và script V1–V4 đã được loại bỏ. Baseline được tách riêng trong
 `src/baseline` và `script/baseline`. Baseline, image RAG, text RAG và multimodal RAG vẫn dùng
@@ -169,7 +169,7 @@ Kiểm tra offline (không tải trọng số FACTUAL) bằng:
 python -m unittest discover -s tests -v
 ```
 
-### 3.1. Tạo bản sao facts với tên entity đã chuẩn hoá
+### 3.1. Tạo bản sao cues với tên entity đã chuẩn hoá
 
 ```bash
 python script/shared/normalize_kb_entities.py
@@ -185,7 +185,7 @@ Tên entity được tra nguyên cụm, phân biệt hoa/thường trong `src/sh
 có alias thì thay, không có thì giữ nguyên. Cả hai dùng `GraphLinearizer.linearize_facts()`
 để tra aliases và dùng SimpleNLG
 tạo lại **ba cột** `object_texts`, `attribute_texts`, `triplet_texts`. Attributes, predicates,
-voice, các field khác, thứ tự facts/dòng/captions và schema metadata được giữ nguyên.
+voice, các field khác, thứ tự cues/dòng/captions và schema metadata được giữ nguyên.
 Không thay từ trong captions hay các cụm đã linearize; không gộp các entity trùng tên.
 
 Đầu ra mặc định:
@@ -194,7 +194,7 @@ Không thay từ trong captions hay các cụm đã linearize; không gộp các
 - Context mới nằm cạnh file gốc, thêm hậu tố `_aliases`: `<context_stem>_aliases.parquet`.
 
 Script contexts xử lý đúng file được chỉ định, không phụ thuộc tên file hay split.
-Có thể truyền file I2T hoàn chỉnh hoặc file ứng viên CLIP, miễn là có đủ các cột facts.
+Có thể truyền file I2T hoàn chỉnh hoặc file ứng viên CLIP, miễn là có đủ các cột cues.
 Muốn xử lý nhiều file, chạy lệnh riêng cho từng file.
 Hai script không ghi đè file nguồn hoặc output đã tồn tại, đọc/ghi theo batch trên CPU,
 không chạy lại FACTUAL, FAISS, encode captions hay chấm BLIP ITM.
@@ -209,7 +209,7 @@ python script/shared/normalize_rag_context_entities.py --context path/to/context
 
 `--context` là bắt buộc; `--output` là tuỳ chọn. Để dùng thư mục contexts mới cho
 train/generate, xuất từng file với `--output` giữ tên file mà pipeline đang đọc trong
-thư mục mới. Các file I2I nếu cần được sao chép riêng, không qua bước chuẩn hoá facts.
+thư mục mới. Các file I2I nếu cần được sao chép riêng, không qua bước chuẩn hoá cues.
 
 `--aliases` cho phép chọn file ánh xạ khác. Sau khi kiểm tra output, đặt đường dẫn
 đến bản sao trong `.env` hoặc biến môi trường để các script dùng dữ liệu đã chuẩn hoá:
@@ -549,29 +549,54 @@ Các biến được định nghĩa trong `src/shared/config.py`:
 
 Có thể ghi đè bằng biến môi trường hoặc file `.env`.
 
-## 9. Fact RAG: fusion patch ảnh với facts
+## 9. Semantic Cue Fusion: fusion patch ảnh với cues
 
-Pipeline riêng trong `src/fact_rag` và `script/fact_rag` dùng các file
+Thuật ngữ **retrieved semantic cues** (gợi ý ngữ nghĩa truy hồi) thay cho facts:
+đây là thông tin từ captions truy hồi, không bảo đảm xuất hiện trong ảnh query.
+Ba thư mục pipeline được đổi tên như sau, trong cả `src` và `script`:
+
+| Tên cũ | Tên hiện tại |
+| --- | --- |
+| `fact_fusion` | `semantic_cue_fusion` |
+| `fact_fusion_prefix` | `semantic_cue_fusion_prefix` |
+| `fact_fusion_prefix_segment` | `semantic_cue_fusion_prefix_segment` |
+
+Các thành phần dùng chung nằm trong `src/shared/cues`; biến/hàm dùng `cue` hoặc
+`cues`, như `cue_features`, `cue_memory`, `load_rag_cue_lookup`, `tokenize_cue`
+và `CachedCLIPCueEncoder`. Các pipeline thí nghiệm khác giữ tên thư mục hiện tại
+và cập nhật chỗ gọi các thành phần dùng chung. Logic tính toán và schema dữ liệu
+không thay đổi, gồm `object_texts`, `attribute_texts`, `triplet_texts`.
+
+Config dùng `CUE_FUSION_NLAYERS`, `CUE_TEXT_BATCH_SIZE`,
+`CUE_PREFIX_TOKENS_PER_CAPTION`, `CUE_CTX_TOKENS_PER_CAPTION`; cập nhật env sang
+các tên mới này.
+`MAX_CUE_PREFIX_LENGTH` và `MAX_CUE_CTX_LENGTH` vẫn được tính theo top-k.
+
+Không chuyển đổi trọng số hoặc metadata của checkpoint mang tên cũ. Train lại
+với tên mới và đặt `RUN_MODE` riêng cho thí nghiệm mới. Thư mục kết quả và
+checkpoint lịch sử không được tự đổi tên.
+
+Pipeline riêng trong `src/semantic_cue_fusion` và `script/semantic_cue_fusion` dùng các file
 `TRAIN_I2T_PATH`, `VAL_I2T_PATH`, `TEST_I2T_PATH` trong `RAG_CONTEXTS_DIR`.
 Mỗi dòng context được nối với ảnh query bằng `imgid`. Các cột `object_texts`,
-`attribute_texts`, `triplet_texts` chứa danh sách facts theo từng caption retrieval.
+`attribute_texts`, `triplet_texts` chứa danh sách cues theo từng caption retrieval.
 
 Dataset sắp xếp caption bằng `TEXT_RAG_CAPTION_SORT_BY`, chọn `TOP_K_CAPTIONS`,
-rồi gom facts theo thứ tự caption và lần lượt object/attribute/triplet.
-Chuỗi được trim và gộp whitespace; facts trùng nhau bị loại, giữ lần xuất hiện đầu.
-Giữ phân biệt hoa/thường và lấy toàn bộ facts duy nhất của các caption đã chọn.
+rồi gom cues theo thứ tự caption và lần lượt object/attribute/triplet.
+Chuỗi được trim và gộp whitespace; cues trùng nhau bị loại, giữ lần xuất hiện đầu.
+Giữ phân biệt hoa/thường và lấy toàn bộ cues duy nhất của các caption đã chọn.
 Với `itm`, điểm phải hữu hạn và căn hàng với caption; khi bằng điểm giữ thứ tự CLIP.
-Với `clip`, giữ thứ tự retrieval đã lưu. Thiếu context hoặc cột facts sẽ báo lỗi.
+Với `clip`, giữ thứ tự retrieval đã lưu. Thiếu context hoặc cột cues sẽ báo lỗi.
 
 CLIP Text dùng `CLIPTextModelWithProjection` và tokenizer của `VISUAL_ENCODER_MODEL`.
-Encoder được đóng băng và chạy eval, trả về một projected text embedding gốc cho mỗi fact,
+Encoder được đóng băng và chạy eval, trả về một projected text embedding gốc cho mỗi cue,
 không L2 normalize. Kích thước vector được đọc từ model, không cố định 512.
-Fact vượt giới hạn token của CLIP sẽ báo lỗi thay vì bị cắt âm thầm.
+Cue vượt giới hạn token của CLIP sẽ báo lỗi thay vì bị cắt âm thầm.
 
-Cache lười lưu vector CLIP FP32 trong RAM CPU, tra bằng chuỗi fact đã chuẩn hóa.
+Cache lười lưu vector CLIP FP32 trong RAM CPU, tra bằng chuỗi cue đã chuẩn hóa.
 Mỗi process sở hữu encoder và cache riêng; train và validation dùng chung cache của process đó.
 Trong mỗi batch, encoder chỉ xử lý các chuỗi chưa có trong cache, gom cache misses thành
-các nhóm tối đa `FACT_TEXT_BATCH_SIZE` phrases. CLIP Text chạy trên `accelerator.device`,
+các nhóm tối đa `CUE_TEXT_BATCH_SIZE` phrases. CLIP Text chạy trên `accelerator.device`,
 không autocast; các vector cần dùng được gom và chuyển lên GPU theo batch.
 Cache tồn tại trong thời gian process chạy; generate hoặc restart tạo cache mới.
 Cache và trọng số CLIP Text nằm ngoài captioner, không được lưu vào checkpoint của captioner.
@@ -581,17 +606,17 @@ Luồng memory:
 
 ```text
 Ảnh query: HDF5 CLS + patches → bỏ CLS (mặc định) → Linear → LayerNorm → V
-Facts: CLIP embedding từ cache → Linear riêng → LayerNorm → F
+Cues: CLIP embedding từ cache → Linear riêng → LayerNorm → F
 
-A      = MultiHeadAttention(Q=V, K=F, Value=F, fact_padding_mask)
+A      = MultiHeadAttention(Q=V, K=F, Value=F, cue_padding_mask)
 H      = LayerNorm(V + Dropout(A))
 memory = LayerNorm(H + Dropout(FFN(H)))
 ```
 
-FFN có chiều ẩn `4 * DMODEL`. Mặc định một block; `FACT_FUSION_NLAYERS` điều chỉnh số block.
+FFN có chiều ẩn `4 * DMODEL`. Mặc định một block; `CUE_FUSION_NLAYERS` điều chỉnh số block.
 Các block dùng `NHEADS` và `DROPOUT` hiện có. Số token memory bằng số patch ảnh;
 caption tokens và CLS của ảnh retrieval không tham gia memory.
-Fact padding được che trong attention. Mỗi ảnh phải có ít nhất một fact sau khi chọn
+Cue padding được che trong attention. Mỗi ảnh phải có ít nhất một cue sau khi chọn
 top K caption và khử trùng; nếu không, dataset báo lỗi kèm `imgid`.
 Model, engine train/eval và hàm generate nhận cờ `include_cls_token` (mặc định `False`)
 để giữ CLS nếu thí nghiệm cần dùng token này.
@@ -599,21 +624,21 @@ Model, engine train/eval và hàm generate nhận cờ `include_cls_token` (mặ
 Đặt một `RUN_MODE` mới trong `.env`, ví dụ:
 
 ```dotenv
-RUN_MODE=fact_rag_itm_sort
+RUN_MODE=semantic_cue_fusion_itm_42
 TEXT_RAG_CAPTION_SORT_BY=itm
 TOP_K_CAPTIONS=4
-FACT_FUSION_NLAYERS=1
-FACT_TEXT_BATCH_SIZE=128
+CUE_FUSION_NLAYERS=1
+CUE_TEXT_BATCH_SIZE=128
 ```
 
-`FACT_TEXT_BATCH_SIZE` đếm facts chưa cache, độc lập với `BATCH_SIZE` đếm ảnh/caption mẫu
+`CUE_TEXT_BATCH_SIZE` đếm cues chưa cache, độc lập với `BATCH_SIZE` đếm ảnh/caption mẫu
 trên mỗi GPU. Visual features HDF5 phải được trích bằng cùng `VISUAL_ENCODER_MODEL`
 dùng cho CLIP Text. Giữ cùng model, vocabulary, sort, top K và kiến trúc khi resume/generate.
 Checkpoint/kết quả vẫn được tách theo `RUN_MODE` như các pipeline khác.
 
 ```bash
-accelerate launch script/fact_rag/train.py
-accelerate launch script/fact_rag/generate_captions.py
+accelerate launch script/semantic_cue_fusion/train.py
+accelerate launch script/semantic_cue_fusion/generate_captions.py
 python script/shared/evaluate.py
 ```
 
@@ -622,20 +647,20 @@ beam search bằng decoder dùng chung. Optimizer, warmup/cosine, checkpoint và
 loss theo tổng số token hợp lệ trên các process dùng cùng cơ chế của các pipeline hiện có.
 
 Causal mask và target padding mask trong decoder shared dùng boolean: `True` là
-vị trí bị che. Fact RAG, Fact Token, Fact Attribute và Fact Fusion Fact Bias cùng
+vị trí bị che. Semantic Cue Fusion, Cue Token, Cue Attribute và Cue Fusion Cue Bias cùng
 dùng quy ước này. Việc chuẩn hóa từ mask float không đổi tên/kích thước trọng số,
 nên checkpoint cũ vẫn load được. Để tái lập đúng số liệu cũ, lưu phiên bản code
 đã dùng; sai số số học nhỏ vẫn có thể xuất hiện khi đổi cách biểu diễn mask.
 
-## 10. Fact RAG với memory bổ sung cho decoder
+## 10. Semantic Cue Fusion với memory bổ sung cho decoder
 
-Hai pipeline mới giữ bước fusion của Fact RAG và ghép thêm một nguồn memory
+Hai pipeline mới giữ bước fusion của Semantic Cue Fusion và ghép thêm một nguồn memory
 để decoder truy cập trực tiếp. Ký hiệu:
 
 ```text
 V = Linear -> LayerNorm(patch ảnh)
-F = Linear riêng -> LayerNorm(CLIP Text facts)
-U = FactFusion(Q=V, K=F, Value=F)
+F = Linear riêng -> LayerNorm(CLIP Text cues)
+U = SemanticCueFusion(Q=V, K=F, Value=F)
 C = TextContextEncoder(tokens của caption truy hồi)
 
 fact_text_rag:   memory = concat(U, C)
@@ -644,15 +669,15 @@ fact_memory_rag: memory = concat(U, F)
 
 `concat` nối theo chiều token, không nối chiều đặc trưng. Mọi token có chiều
 `DMODEL`. Mỗi fusion block vẫn có cross-attention, residual + LayerNorm, FFN,
-residual + LayerNorm như Fact RAG hiện có. Mặc định một block và bỏ CLS;
+residual + LayerNorm như Semantic Cue Fusion hiện có. Mặc định một block và bỏ CLS;
 model, engine và inference vẫn nhận cờ `include_cls_token`.
 
-### Fact Text RAG: fusion ảnh–facts và caption memory
+### Cue Text RAG: fusion ảnh–cues và caption memory
 
 Mã nguồn trong `src/fact_text_rag`, script trong `script/fact_text_rag`.
-Dataset lấy facts qua loader chung và caption tokens qua loader riêng của pipeline;
+Dataset lấy cues qua loader chung và caption tokens qua loader riêng của pipeline;
 cả hai dùng `TEXT_RAG_CAPTION_SORT_BY` và `TOP_K_CAPTIONS`, nên lấy đúng cùng tập caption.
-Cột `tokens` phải căn hàng với `captions` và ba cột facts.
+Cột `tokens` phải căn hàng với `captions` và ba cột cues.
 
 Caption context dùng cùng cách tokenize theo vocabulary, phân cách bằng `<eos>`,
 cắt/padding tới `MAX_CTX_LENGTH` như Text RAG. Context encoder dùng
@@ -665,8 +690,8 @@ Nhánh này được train và không cache đầu ra context encoder.
 RUN_MODE=fact_text_rag_itm_sort
 TEXT_RAG_CAPTION_SORT_BY=itm
 TOP_K_CAPTIONS=4
-FACT_FUSION_NLAYERS=1
-FACT_TEXT_BATCH_SIZE=128
+CUE_FUSION_NLAYERS=1
+CUE_TEXT_BATCH_SIZE=128
 CTX_NLAYERS=2
 ```
 
@@ -679,18 +704,18 @@ accelerate launch script/fact_text_rag/generate_captions.py
 python script/shared/evaluate.py
 ```
 
-### Fact Memory RAG: fusion ảnh–facts và fact memory
+### Cue Memory RAG: fusion ảnh–cues và cue memory
 
 Mã nguồn trong `src/fact_memory_rag`, script trong `script/fact_memory_rag`.
 Pipeline này không có caption context encoder. `F` được tính một lần và dùng
 chung cho K/V trong fusion và phần memory ghép thêm. Không encode CLIP lần hai,
 không thêm projector thứ hai và không detach `F`: gradient từ cả hai đường
-đều cập nhật fact projector.
+đều cập nhật cue projector.
 
-Số facts linh hoạt theo ảnh. Encoder padding theo số facts lớn nhất của batch;
-memory có chiều `[batch, số patches + số fact slots, DMODEL]`. Decoder nhận mask
-`concat(mask patches toàn False, mask fact padding)` trong cả teacher forcing
-và beam search. Với Fact Text RAG, phần mask bổ sung lấy từ caption context.
+Số cues linh hoạt theo ảnh. Encoder padding theo số cues lớn nhất của batch;
+memory có chiều `[batch, số patches + số cue slots, DMODEL]`. Decoder nhận mask
+`concat(mask patches toàn False, mask cue padding)` trong cả teacher forcing
+và beam search. Với Cue Text RAG, phần mask bổ sung lấy từ caption context.
 Các vị trí padding không tham gia decoder cross-attention.
 
 Đổi sang một `RUN_MODE` khác trong `.env`, ví dụ:
@@ -699,8 +724,8 @@ Các vị trí padding không tham gia decoder cross-attention.
 RUN_MODE=fact_memory_rag_itm_sort
 TEXT_RAG_CAPTION_SORT_BY=itm
 TOP_K_CAPTIONS=4
-FACT_FUSION_NLAYERS=1
-FACT_TEXT_BATCH_SIZE=128
+CUE_FUSION_NLAYERS=1
+CUE_TEXT_BATCH_SIZE=128
 ```
 
 ```bash
@@ -711,15 +736,15 @@ python script/shared/evaluate.py
 
 Cả hai dùng `VISUAL_ENCODER_MODEL` cho CLIP Text đóng băng, projected embedding
 gốc không L2 normalize, loại trùng chuỗi trước encode và cache lười FP32 trong
-RAM CPU riêng từng process như Fact RAG. Không thêm ngưỡng hay giới hạn facts.
-Mẫu không có facts báo lỗi; Fact Text RAG cũng báo lỗi nếu context caption rỗng.
+RAM CPU riêng từng process như Semantic Cue Fusion. Không thêm ngưỡng hay giới hạn cues.
+Mẫu không có cues báo lỗi; Cue Text RAG cũng báo lỗi nếu context caption rỗng.
 Generate tính memory một lần mỗi batch và truyền cả memory lẫn padding mask
 vào beam search. Dataset/collate vẫn trả tuple.
 
 Trong phần bổ sung này, `src/shared` chỉ giữ ba thành phần lõi dùng cho các
-pipeline facts: `src/shared/facts/dataset.py`, `src/shared/facts/encoder.py` và `src/shared/facts/fusion.py`.
+pipeline cues: `src/shared/cues/dataset.py`, `src/shared/cues/encoder.py` và `src/shared/cues/fusion.py`.
 Mỗi pipeline có engine, inference, decoder và script train/generate riêng.
-Fact Text RAG cũng có caption context encoder và hàm encode caption tokens riêng;
+Cue Text RAG cũng có caption context encoder và hàm encode caption tokens riêng;
 Text RAG giữ các thành phần của nó trong `src/text_rag`.
 Engine và inference unpack tuple tường minh theo từng pipeline, không suy đoán
 loại batch bằng số phần tử. Script khởi tạo trực tiếp dataset và model, không
@@ -732,49 +757,49 @@ sort, top K và cấu hình train.
 
 Kiểm tra tự động dùng dữ liệu nhỏ và CLIP Text nhỏ khởi tạo tại chỗ, không tải
 model: mỗi pipeline một batch train/validation/generate, `num_workers=0`.
-Tests kiểm tra cùng nguồn caption/facts, padding mask, gradient, tái sử dụng F,
+Tests kiểm tra cùng nguồn caption/cues, padding mask, gradient, tái sử dụng F,
 cache train–validation và cache mới khi generate, cùng CUDA FP16 nếu có GPU.
 
-### Fact Token RAG: fusion ảnh–facts và memory token của attributes/triplets
+### Cue Token RAG: fusion ảnh–cues và memory token của attributes/triplets
 
 Mã nguồn trong `src/fact_token_rag`, scripts trong `script/fact_token_rag`.
-Pipeline kế thừa `FactRAGCaptioner` để dùng trực tiếp fusion và decoder của Fact RAG.
+Pipeline kế thừa `SemanticCueFusionCaptioner` để dùng trực tiếp fusion và decoder của Semantic Cue Fusion.
 Dataset fusion, CLIP encoder/cache và collation đầu vào fusion dùng các thành phần
-Fact RAG hiện có; không phụ thuộc `fact_text_rag`. Vòng train/validation nằm riêng
-trong `fact_token_rag.engine_rag` để đọc batch có thêm token facts.
+Semantic Cue Fusion hiện có; không phụ thuộc `fact_text_rag`. Vòng train/validation nằm riêng
+trong `fact_token_rag.engine_rag` để đọc batch có thêm token cues.
 Không chỉnh sửa mã nguồn `fact_rag` để phục vụ pipeline mới.
 
 ```text
-U = fusion patch ảnh với CLIP facts, giống Fact RAG
+U = fusion patch ảnh với CLIP cues, giống Semantic Cue Fusion
 T = shared decoder embedding -> positional encoding -> Transformer encoder
     của token lấy từ attribute_texts và triplet_texts
 memory = concat(U, T)
 ```
 
 Cả hai nhánh chọn cùng top K captions theo `TEXT_RAG_CAPTION_SORT_BY`.
-Fusion vẫn lấy cả ba loại facts; nhánh token chỉ dùng attributes và triplets,
+Fusion vẫn lấy cả ba loại cues; nhánh token chỉ dùng attributes và triplets,
 theo thứ tự caption rồi attributes trước triplets. Caption gốc và cột `tokens`
 không làm nội dung memory bổ sung. Dùng contexts **chưa chuẩn hoá aliases**.
 
 Tokenizer đưa về chữ thường để khớp vocabulary decoder, thay `-` bằng khoảng trắng,
 xoá `'` rồi tách whitespace: `man's t-shirt` thành `mans`, `t`, `shirt`.
-Quy tắc này chỉ áp dụng cho nhánh token; chuỗi facts đưa qua CLIP giữ nguyên.
-Facts được loại trùng bằng chuỗi gốc sau trim/gộp whitespace. Facts đã giữ lại
+Quy tắc này chỉ áp dụng cho nhánh token; chuỗi cues đưa qua CLIP giữ nguyên.
+Cues được loại trùng bằng chuỗi gốc sau trim/gộp whitespace. Cues đã giữ lại
 không lặp ở các caption sau. Nhánh token train cùng decoder, không cache hidden states.
 
-`FACT_CTX_TOKENS_PER_CAPTION` là giới hạn **tổng token facts của từng caption**,
-bao gồm `<eos>` ở cuối mỗi fact. Chỉ thêm fact nguyên vẹn; nếu fact tiếp theo không
+`CUE_CTX_TOKENS_PER_CAPTION` là giới hạn **tổng token cues của từng caption**,
+bao gồm `<eos>` ở cuối mỗi cue. Chỉ thêm cue nguyên vẹn; nếu cue tiếp theo không
 vừa ngân sách caption thì dừng caption đó, tiếp tục sang caption kế tiếp.
 Không cắt giữa triplet. Tổng chiều dài được tính riêng với caption context cũ:
 
 ```text
-MAX_FACT_CTX_LENGTH = TOP_K_CAPTIONS * FACT_CTX_TOKENS_PER_CAPTION
+MAX_CUE_CTX_LENGTH = TOP_K_CAPTIONS * CUE_CTX_TOKENS_PER_CAPTION
 ```
 
 Dataset padding tới giới hạn này và trả mask. Nhánh bổ sung rỗng thì mẫu đó chỉ
 dùng `U`; model không đưa hàng all-padding qua token encoder. Batch có cả mẫu
 có/rỗng sẽ mask toàn bộ phần `T` của mẫu rỗng. Nếu cả batch rỗng thì memory chỉ có `U`.
-Quy tắc fusion không có facts vẫn báo lỗi như Fact RAG. Train Accelerate bật
+Quy tắc fusion không có cues vẫn báo lỗi như Semantic Cue Fusion. Train Accelerate bật
 `find_unused_parameters=True` vì token encoder có thể không được dùng ở một GPU.
 
 Ví dụ `.env`:
@@ -784,10 +809,10 @@ RUN_MODE=fact_token_itm_sort
 RAG_CONTEXTS_SUBDIR=rag_contexts
 TEXT_RAG_CAPTION_SORT_BY=itm
 TOP_K_CAPTIONS=4
-FACT_CTX_TOKENS_PER_CAPTION=32
+CUE_CTX_TOKENS_PER_CAPTION=32
 CTX_NLAYERS=2
-FACT_FUSION_NLAYERS=1
-FACT_TEXT_BATCH_SIZE=128
+CUE_FUSION_NLAYERS=1
+CUE_TEXT_BATCH_SIZE=128
 ```
 
 Với cấu hình ví dụ, nhánh bổ sung tối đa 128 token, độc lập `MAX_CTX_LENGTH`.
@@ -801,15 +826,15 @@ accelerate launch script/fact_token_rag/generate_captions.py
 python script/shared/evaluate.py
 ```
 
-### Fact Attribute RAG: fusion ảnh–facts và memory token của attributes
+### Cue Attribute RAG: fusion ảnh–cues và memory token của attributes
 
-Pipeline này giữ fusion giống Fact Token RAG: ảnh fusion với cả `object_texts`,
+Pipeline này giữ fusion giống Cue Token RAG: ảnh fusion với cả `object_texts`,
 `attribute_texts` và `triplet_texts`. Memory bổ sung chỉ dùng token từ
 `attribute_texts`; các caption được sort và chọn top K theo cùng cấu hình.
 
 Pipeline dùng lại model, tokenizer, quy tắc padding, train/validation và inference
-của Fact Token RAG. Khi ảnh không có attributes, decoder chỉ dùng fused memory.
-Thanh tiến trình dùng nhãn `Fact Token RAG` của engine được tái sử dụng.
+của Cue Token RAG. Khi ảnh không có attributes, decoder chỉ dùng fused memory.
+Thanh tiến trình dùng nhãn `Cue Token RAG` của engine được tái sử dụng.
 Đặt `RUN_MODE` riêng để tạo checkpoint và kết quả riêng:
 
 ```dotenv
@@ -817,7 +842,7 @@ RUN_MODE=fact_attribute_itm_sort
 RAG_CONTEXTS_SUBDIR=rag_contexts
 TEXT_RAG_CAPTION_SORT_BY=itm
 TOP_K_CAPTIONS=4
-FACT_CTX_TOKENS_PER_CAPTION=32
+CUE_CTX_TOKENS_PER_CAPTION=32
 ```
 
 ```bash
@@ -826,7 +851,7 @@ accelerate launch script/fact_attribute_rag/generate_captions.py
 python script/shared/evaluate.py
 ```
 
-### Fact Fusion Fact Bias: fusion ảnh–facts và bias logits theo fact
+### Cue Fusion Cue Bias: fusion ảnh–cues và bias logits theo cue
 
 Mã nguồn trong `src/fact_fusion_fact_bias`, scripts trong
 `script/fact_fusion_fact_bias`. Pipeline dùng nguyên dataset, CLIP encoder/cache
@@ -834,30 +859,30 @@ và fusion hiện có. Chọn captions bằng `TEXT_RAG_CAPTION_SORT_BY` và
 `TOP_K_CAPTIONS`, rồi lấy đủ objects, attributes, triplets. Dùng context chưa
 chuẩn hóa aliases. Decoder chỉ nhận fused memory, không concatenate memory bổ sung.
 
-Ở mỗi timestep, dùng hidden state cuối decoder và vector fact sau projector:
+Ở mỗi timestep, dùng hidden state cuối decoder và vector cue sau projector:
 
 ```text
 gate(t, j) = sigmoid(MLP([h_t; F_j]))
-bias(t, w) = max gate(t, j) của các facts chứa token ID w; ngoài facts bằng 0
+bias(t, w) = max gate(t, j) của các cues chứa token ID w; ngoài cues bằng 0
 alpha = softplus(raw_alpha), khởi tạo alpha = 0.1
 adjusted_logits = vocabulary_projection(h_t) + alpha * bias
 ```
 
 MLP là `Linear(2D, D) → ReLU → Linear(D, 1) → Sigmoid`, dùng chung cho mọi
-fact/timestep. `F` được tái sử dụng trực tiếp từ fusion. Gate và alpha train
+cue/timestep. `F` được tái sử dụng trực tiếp từ fusion. Gate và alpha train
 bằng caption cross-entropy trên adjusted logits; bias cũng được áp dụng trước
 `log_softmax` khi beam search. Giá trị alpha được in sau mỗi epoch và lưu trong
 checkpoint cùng gate. Không cần thêm biến config cho kiến trúc bias mặc định này.
 
 Model trong `src/fact_fusion_fact_bias/model.py` cung cấp `encode_memory()` trả
-fused memory, projected facts và fact padding mask. `forward()` và inference
+fused memory, projected cues và cue padding mask. `forward()` và inference
 cùng dùng hàm này; generate tính một lần mỗi batch rồi tái sử dụng khi beam search.
 
 Tokenize cho ánh xạ bias tách biệt với CLIP: chữ thường, thay `-` bằng khoảng
 trắng, xóa `'`/`’`, tách dấu câu, giữ từ có trong vocabulary decoder và loại
-mọi special token/OOV. Dedup token IDs trong mỗi fact; không thêm SOS/EOS,
+mọi special token/OOV. Dedup token IDs trong mỗi cue; không thêm SOS/EOS,
 không áp dụng ngân sách concatenate tokens. Toàn bộ token bị lọc thì bias ảnh
-đó bằng 0; không có fusion fact vẫn báo lỗi như Fact RAG.
+đó bằng 0; không có fusion cue vẫn báo lỗi như Semantic Cue Fusion.
 
 Chọn `RUN_MODE` riêng trong `.env` trước khi chạy để tách checkpoint và kết quả
 khỏi các pipeline cũ. Ví dụ:
@@ -868,8 +893,8 @@ SEED=42
 RAG_CONTEXTS_SUBDIR=rag_contexts
 TEXT_RAG_CAPTION_SORT_BY=itm
 TOP_K_CAPTIONS=4
-FACT_FUSION_NLAYERS=1
-FACT_TEXT_BATCH_SIZE=128
+CUE_FUSION_NLAYERS=1
+CUE_TEXT_BATCH_SIZE=128
 ```
 
 ```bash
@@ -883,18 +908,18 @@ Scripts dùng seed, optimizer/scheduler, chuẩn hóa loss, checkpoint và JSON
 predictions có `imgid`, `cocoid`, `caption` theo cơ chế hiện có. Cờ
 `include_cls_token` được giữ ở model/engine/inference, scripts mặc định bỏ CLS.
 Thiết kế đầy đủ của hai biến thể bias được ghi trong
-`docs/FACT_LOGIT_BIAS_PLAN.md`.
+`docs/CUE_LOGIT_BIAS_PLAN.md`.
 
-### Fact Fusion Token Bias: fusion ảnh–facts và bias logits theo token
+### Cue Fusion Token Bias: fusion ảnh–cues và bias logits theo token
 
 Mã nguồn trong `src/fact_fusion_token_bias`, scripts trong
-`script/fact_fusion_token_bias`. Dùng nguyên nguồn facts, sort CLIP/ITM, top-k,
-CLIP Text đóng băng/cache CPU và fusion như Fact RAG/Fact Fusion Fact Bias.
+`script/fact_fusion_token_bias`. Dùng nguyên nguồn cues, sort CLIP/ITM, top-k,
+CLIP Text đóng băng/cache CPU và fusion như Semantic Cue Fusion/Cue Fusion Cue Bias.
 Lấy đủ `object_texts`, `attribute_texts`, `triplet_texts`; không dùng aliases
 cho thí nghiệm này. Decoder chỉ nhận fused memory, không concatenate memory bổ sung.
 
 Nhánh bias tokenize cùng quy tắc đã chốt, gom tất cả token IDs hợp lệ rồi
-dedup trên toàn bộ facts của từng ảnh, giữ lần xuất hiện đầu. Không thêm
+dedup trên toàn bộ cues của từng ảnh, giữ lần xuất hiện đầu. Không thêm
 SOS/EOS, không giới hạn token budget và không giữ token OOV/special.
 
 ```text
@@ -908,10 +933,10 @@ adjusted_logits = vocabulary_projection(h_t) + alpha * bias
 MLP và alpha học cùng captioner bằng cross-entropy trên adjusted logits.
 Embedding dùng chung với đầu vào decoder, không có bảng embedding riêng và
 không cache vector embedding đang train. CLIP vẫn chạy để phục vụ nhánh fusion.
-Mẫu không có token hợp lệ sau lọc vocabulary dùng bias 0; không có fact cho
+Mẫu không có token hợp lệ sau lọc vocabulary dùng bias 0; không có cue cho
 fusion vẫn báo lỗi. Mask padding và causal mask đều dùng boolean.
 
-`model.py` cung cấp `encode_memory()` trả fused memory như Fact RAG.
+`model.py` cung cấp `encode_memory()` trả fused memory như Semantic Cue Fusion.
 Generate tính memory và candidate IDs/mask một lần mỗi batch, rồi dùng
 `_TokenBiasBeamDecoder` với beam search chung. Bias được cộng trước
 `log_softmax`; chỉ tính gate/logits cho timestep cuối khi sinh caption.
@@ -924,8 +949,8 @@ SEED=42
 RAG_CONTEXTS_SUBDIR=rag_contexts
 TEXT_RAG_CAPTION_SORT_BY=itm
 TOP_K_CAPTIONS=4
-FACT_FUSION_NLAYERS=1
-FACT_TEXT_BATCH_SIZE=128
+CUE_FUSION_NLAYERS=1
+CUE_TEXT_BATCH_SIZE=128
 ```
 
 ```bash
@@ -939,23 +964,23 @@ giữa train/generate. Không cần thêm biến env cho alpha mặc định; mu
 khởi tạo có thể truyền `initial_alpha` khi tạo model. Epoch checkpoint và alpha
 được in khi generate; predictions lưu `imgid`, `cocoid`, `caption` như các pipeline khác.
 
-### Fact Fusion Dual Attention: hai memories và gate trong decoder
+### Cue Fusion Dual Attention: hai memories và gate trong decoder
 
 Mã nguồn trong `src/fact_fusion_dual_attention`, scripts trong
 `script/fact_fusion_dual_attention`. Train captioner từ đầu với nhánh fusion
-giống Fact: dùng đủ objects/attributes/triplets, sort CLIP/ITM rồi lấy top-k,
+giống Cue: dùng đủ objects/attributes/triplets, sort CLIP/ITM rồi lấy top-k,
 CLIP Text đóng băng theo `VISUAL_ENCODER_MODEL` và cache lười RAM CPU mỗi process.
 
-Nhánh bổ sung chọn attribute/triplet vectors từ vector CLIP trước fact projector,
+Nhánh bổ sung chọn attribute/triplet vectors từ vector CLIP trước cue projector,
 qua một residual FFN adapter `LayerNorm(C) → Linear(C, 4D) → ReLU → Dropout →
 Linear(4D, D) → Dropout → cộng residual`, với `C` là chiều CLIP và `D` là d_model.
 Residual dùng Identity khi `C == D`, Linear(C, D) khi khác chiều.
 Adapter tính một lần trước decoder.
-Không tokenize facts theo vocabulary decoder, không dùng token context budget.
+Không tokenize cues theo vocabulary decoder, không dùng token context budget.
 
 Mỗi decoder layer có hai cross-attention chạy song song với cùng query sau
 masked self-attention và Add & Norm. Một nhánh đọc fused visual memory, nhánh
-còn lại đọc fact memory sau adapter. Hai contexts được LayerNorm riêng để tính
+còn lại đọc cue memory sau adapter. Hai contexts được LayerNorm riêng để tính
 gate; phép trộn vẫn dùng contexts gốc:
 
 ```text
@@ -965,12 +990,12 @@ C = (1 - G) * C_img + G * C_fact
 
 Gate `[B,T,1]` riêng cho từng layer, khởi tạo bằng `0.1` rồi học cùng captioner
 qua caption cross-entropy. Mẫu thiếu attributes/triplets chỉ dùng nhánh ảnh;
-thiếu toàn bộ facts fusion vẫn báo lỗi. Script train bật DDP unused-parameter
-detection vì có batch bỏ qua nhánh fact trực tiếp. Generate tính hai memories
+thiếu toàn bộ cues fusion vẫn báo lỗi. Script train bật DDP unused-parameter
+detection vì có batch bỏ qua nhánh cue trực tiếp. Generate tính hai memories
 một lần mỗi batch và dùng lại trong beam search; predictions có cocoid và in
 epoch checkpoint đã load.
 
-Ví dụ `.env` (các cấu hình khác giữ cùng run Fact làm mốc):
+Ví dụ `.env` (các cấu hình khác giữ cùng run Cue làm mốc):
 
 ```dotenv
 RUN_MODE=fact_fusion_dual_attention_itm_42
@@ -978,8 +1003,8 @@ SEED=42
 RAG_CONTEXTS_SUBDIR=rag_contexts
 TEXT_RAG_CAPTION_SORT_BY=itm
 TOP_K_CAPTIONS=4
-FACT_FUSION_NLAYERS=1
-FACT_TEXT_BATCH_SIZE=128
+CUE_FUSION_NLAYERS=1
+CUE_TEXT_BATCH_SIZE=128
 ```
 
 ```bash
@@ -990,12 +1015,12 @@ python script/shared/evaluate.py
 
 Dùng RUN_MODE riêng cho pipeline và từng seed để không nạp nhầm checkpoint.
 `initial_gate=0.1` là mặc định constructor, không cần thêm env cho gate.
-Thiết kế và checklist: [FACT_FUSION_DUAL_ATTENTION_PLAN.md](FACT_FUSION_DUAL_ATTENTION_PLAN.md).
+Thiết kế và checklist: [CUE_FUSION_DUAL_ATTENTION_PLAN.md](CUE_FUSION_DUAL_ATTENTION_PLAN.md).
 
-### Fact Fusion Dual Attention Residual
+### Cue Fusion Dual Attention Residual
 
 Bản sao pipeline Dual Attention hiện tại, gồm adapter nhận vectors CLIP trước
-fact projector. Khác biệt duy nhất về tính toán là công thức trộn trong decoder:
+cue projector. Khác biệt duy nhất về tính toán là công thức trộn trong decoder:
 
 ```text
 C = C_img + G * C_fact
@@ -1011,42 +1036,42 @@ accelerate launch script/fact_fusion_dual_attention_residual/generate_captions.p
 python script/shared/evaluate.py
 ```
 
-### Fact Fusion Prefix: facts làm prefix trong decoder
+### Semantic Cue Fusion Prefix: cues làm prefix trong decoder
 
-Nhánh fusion giống Fact Fusion. Attributes/triplets từ cùng top-k captions tạo
+Nhánh fusion giống Semantic Cue Fusion. Attributes/triplets từ cùng top-k captions tạo
 prefix `fact₁ <sep> fact₂ ... <sos>`, dùng chung embedding decoder với caption.
 Prefix attention hai chiều; caption causal attention và đọc toàn bộ prefix.
 Cross-attention tiếp tục đọc fused memory. Loss chỉ tính target caption và EOS.
 
-`FACT_PREFIX_TOKENS_PER_CAPTION=30` mặc định; giới hạn prefix bằng
-`TOP_K_CAPTIONS * FACT_PREFIX_TOKENS_PER_CAPTION + 1`, gồm SEP và SOS.
+`CUE_PREFIX_TOKENS_PER_CAPTION=30` mặc định; giới hạn prefix bằng
+`TOP_K_CAPTIONS * CUE_PREFIX_TOKENS_PER_CAPTION + 1`, gồm SEP và SOS.
 Nối prefix thật với caption rồi padding cuối batch, không padding riêng đến giới hạn.
 
-Đặt RUN_MODE mới, ví dụ `fact_fusion_prefix_itm_42`, và dùng cùng cấu hình khi generate:
+Đặt RUN_MODE mới, ví dụ `semantic_cue_fusion_prefix_itm_42`, và dùng cùng cấu hình khi generate:
 
 ```bash
-python script/fact_fusion_prefix/build_vocab.py --vocab-path artifacts/vocab_v3.json --output-path artifacts/vocab_prefix.json
+python script/semantic_cue_fusion_prefix/build_vocab.py --vocab-path artifacts/vocab_v3.json --output-path artifacts/vocab_prefix.json
 ```
 
 Sau đó đặt `VOCAB_PATH=artifacts/vocab_prefix.json` trong `.env` rồi chạy:
 
 ```bash
-accelerate launch script/fact_fusion_prefix/train.py
-accelerate launch script/fact_fusion_prefix/generate_captions.py
+accelerate launch script/semantic_cue_fusion_prefix/train.py
+accelerate launch script/semantic_cue_fusion_prefix/generate_captions.py
 python script/shared/evaluate.py
 ```
 
 Script tạo vocab giữ IDs cũ và thêm SEP; `--output-path` bắt buộc chỉ file đầu ra riêng.
-Train/generate đọc file từ `VOCAB_PATH` và báo lỗi nếu thiếu hoặc không có SEP. Beam search riêng không tính facts
+Train/generate đọc file từ `VOCAB_PATH` và báo lỗi nếu thiếu hoặc không có SEP. Beam search riêng không tính cues
 vào score/length penalty và không sinh SEP trong caption.
-Chi tiết: [FACT_FUSION_PREFIX_PLAN.md](FACT_FUSION_PREFIX_PLAN.md).
+Chi tiết: [CUE_FUSION_PREFIX_PLAN.md](CUE_FUSION_PREFIX_PLAN.md).
 
-### Fact Fusion Prefix Segment: thêm segment embedding
+### Semantic Cue Fusion Prefix Segment: thêm segment embedding
 
-Pipeline `fact_fusion_prefix_segment` là bản sao độc lập của Prefix, bổ sung
+Pipeline `semantic_cue_fusion_prefix_segment` là bản sao độc lập của Prefix, bổ sung
 `Embedding(2, d_model)` có thể học, cả hai vector khởi tạo bằng 0:
 
-- Segment 0: các fact và `<sep>`.
+- Segment 0: các cue và `<sep>`.
 - Segment 1: từ `<sos>` trở đi, gồm caption.
 
 Đầu vào decoder là word embedding đã scale + positional encoding + segment embedding.
@@ -1055,12 +1080,12 @@ Ranh giới segment caption là `prefix_lengths - 1`; mask attention vẫn dùng
 `prefix_lengths`, nên `<sos>` vẫn đọc hai chiều toàn bộ prefix như bản cũ.
 
 Dùng lại `vocab_prefix.json` qua `VOCAB_PATH`, không thêm special token hoặc biến
-config mới. Đặt `RUN_MODE` riêng, ví dụ `fact_fusion_prefix_segment_42`, rồi train từ đầu:
+config mới. Đặt `RUN_MODE` riêng, ví dụ `semantic_cue_fusion_prefix_segment_42`, rồi train từ đầu:
 
 ```bash
-accelerate launch script/fact_fusion_prefix_segment/train_save_epochs.py
-accelerate launch script/fact_fusion_prefix_segment/select_checkpoint.py
-accelerate launch script/fact_fusion_prefix_segment/generate_captions.py
+accelerate launch script/semantic_cue_fusion_prefix_segment/train_save_epochs.py
+accelerate launch script/semantic_cue_fusion_prefix_segment/select_checkpoint.py
+accelerate launch script/semantic_cue_fusion_prefix_segment/generate_captions.py
 python script/shared/evaluate.py
 ```
 
@@ -1069,7 +1094,7 @@ Không nạp trực tiếp checkpoint Prefix cũ vào pipeline mới vì có th�
 
 ### Chọn checkpoint bằng validation CIDEr sau khi train
 
-Fact Fusion, Fact Fusion Prefix, Fact Fusion Prefix Segment và Fact Fusion Token Bias có quy trình lưu từng epoch rồi chọn checkpoint
+Semantic Cue Fusion, Semantic Cue Fusion Prefix, Semantic Cue Fusion Prefix Segment và Cue Fusion Token Bias có quy trình lưu từng epoch rồi chọn checkpoint
 bằng CIDEr. Đặt `RUN_MODE` riêng cho mỗi pipeline và seed, dùng cùng cấu hình khi
 train, chọn checkpoint và generate test. Script train mới yêu cầu thư mục chưa có
 `epoch_*.pth` để tránh trộn trọng số từ các lần chạy khác nhau.
@@ -1080,22 +1105,22 @@ test. Đường dẫn dùng `VAL_GROUPED_DF_PATH` trong config.
 
 ```bash
 python script/shared/preprocess_dfs.py
-accelerate launch script/fact_fusion/train_save_epochs.py
-accelerate launch script/fact_fusion/select_checkpoint.py
-accelerate launch script/fact_fusion/generate_captions.py
+accelerate launch script/semantic_cue_fusion/train_save_epochs.py
+accelerate launch script/semantic_cue_fusion/select_checkpoint.py
+accelerate launch script/semantic_cue_fusion/generate_captions.py
 python script/shared/evaluate.py
 ```
 
 Với Prefix, chuẩn bị vocabulary có `<sep>` và đặt `VOCAB_PATH` như hướng dẫn ở trên.
 
 ```bash
-accelerate launch script/fact_fusion_prefix/train_save_epochs.py
-accelerate launch script/fact_fusion_prefix/select_checkpoint.py
-accelerate launch script/fact_fusion_prefix/generate_captions.py
+accelerate launch script/semantic_cue_fusion_prefix/train_save_epochs.py
+accelerate launch script/semantic_cue_fusion_prefix/select_checkpoint.py
+accelerate launch script/semantic_cue_fusion_prefix/generate_captions.py
 python script/shared/evaluate.py
 ```
 
-Fact Fusion Token Bias dùng cùng quy trình, với `initial_alpha=0.3` như script
+Cue Fusion Token Bias dùng cùng quy trình, với `initial_alpha=0.3` như script
 train Token Bias hiện tại. Cấu hình này được lưu trong từng checkpoint và dùng lại
 khi chọn best. Log mỗi epoch có thêm giá trị alpha đã học.
 
@@ -1115,7 +1140,7 @@ Các file trọng số dùng được để khởi tạo giai đoạn fine-tune 
 `select_checkpoint.py` sinh một caption cho mỗi ảnh validation ở từng epoch bằng
 beam search hiện tại, dùng `BEAM_SIZE`, `MAX_LENGTH` và length penalty `1.0`, giống
 script generate test. References được PTB-tokenize một lần, chỉ chấm CIDEr.
-Facts CLIP được cache và dùng lại giữa các checkpoint trong cùng lần chạy.
+Cues CLIP được cache và dùng lại giữa các checkpoint trong cùng lần chạy.
 Khi dùng Accelerate, captions được gather trước khi chấm trên main process.
 
 Kết quả nằm cùng thư mục checkpoint.
@@ -1134,7 +1159,7 @@ epoch và cập nhật cùng file JSON. Quá trình chọn checkpoint dùng grou
 
 ## 11. Bổ sung COCO ID vào predictions
 
-Các script generate của baseline, image/text/multimodal RAG và các pipeline facts
+Các script generate của baseline, image/text/multimodal RAG và các pipeline cues
 ghi trực tiếp `imgid`, `cocoid`, `caption` vào `predictions.json`. `cocoid` lấy từ
 test split; evaluator captioning hiện tại vẫn dùng `imgid`. Script dưới đây dùng
 để bổ sung `cocoid` cho các file kết quả cũ.

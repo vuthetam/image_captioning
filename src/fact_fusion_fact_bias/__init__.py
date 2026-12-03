@@ -1,1 +1,1 @@
-"""Image-fact fusion with fact-level vocabulary logit bias."""
+"""Image-cue fusion with cue-level vocabulary logit bias."""

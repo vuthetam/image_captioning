@@ -1,4 +1,4 @@
-"""Train with image-fact fusion and supplementary attribute tokens."""
+"""Train with image-cue fusion and supplementary attribute tokens."""
 import sys
 from pathlib import Path
 
@@ -13,16 +13,16 @@ if str(PROJECT_ROOT) not in sys.path:
     sys.path.insert(0, str(PROJECT_ROOT))
 
 from src.fact_attribute.dataset import RAGFeatureCaptionDataset
-from src.fact_token.dataset import collate_fact_batch
-from src.shared.facts.encoder import CachedCLIPFactEncoder
+from src.fact_token.dataset import collate_cue_batch
+from src.shared.cues.encoder import CachedCLIPCueEncoder
 from src.fact_token.engine_rag import evaluate_one_epoch, train_one_epoch
 from src.fact_token.models import FactTokenRAGCaptioner
 from src.shared.checkpoint import load_checkpoint, save_checkpoint
 from src.shared.config import (
     SEED,
-    CTX_NLAYERS, FACT_CTX_TOKENS_PER_CAPTION, MAX_FACT_CTX_LENGTH,
-    BATCH_SIZE, BEST_CHECKPOINT_PATH, DMODEL, DROPOUT, FACT_FUSION_NLAYERS,
-    FACT_TEXT_BATCH_SIZE, LAST_CHECKPOINT_PATH, LEARNING_RATE, MAX_GRAD_NORM,
+    CTX_NLAYERS, CUE_CTX_TOKENS_PER_CAPTION, MAX_CUE_CTX_LENGTH,
+    BATCH_SIZE, BEST_CHECKPOINT_PATH, DMODEL, DROPOUT, CUE_FUSION_NLAYERS,
+    CUE_TEXT_BATCH_SIZE, LAST_CHECKPOINT_PATH, LEARNING_RATE, MAX_GRAD_NORM,
     MAX_LENGTH, MIN_LR_RATIO, NHEADS, NLAYERS, NUM_EPOCHS, NUM_WORKERS, RUN_MODE,
     TEXT_RAG_CAPTION_SORT_BY, TOP_K_CAPTIONS, TRAIN_DF_PATH, TRAIN_I2T_PATH,
     TRAIN_VISUAL_FEATURES_PATH, VAL_DF_PATH, VAL_I2T_PATH, VAL_VISUAL_FEATURES_PATH,
@@ -45,31 +45,31 @@ def main() -> None:
     vocab = Vocabulary.load(VOCAB_PATH)
     train_dataset = RAGFeatureCaptionDataset(
         pd.read_parquet(TRAIN_DF_PATH), vocab, TRAIN_VISUAL_FEATURES_PATH, TRAIN_I2T_PATH,
-        MAX_LENGTH, FACT_CTX_TOKENS_PER_CAPTION, TOP_K_CAPTIONS, TEXT_RAG_CAPTION_SORT_BY,
+        MAX_LENGTH, CUE_CTX_TOKENS_PER_CAPTION, TOP_K_CAPTIONS, TEXT_RAG_CAPTION_SORT_BY,
     )
     val_dataset = RAGFeatureCaptionDataset(
         pd.read_parquet(VAL_DF_PATH), vocab, VAL_VISUAL_FEATURES_PATH, VAL_I2T_PATH,
-        MAX_LENGTH, FACT_CTX_TOKENS_PER_CAPTION, TOP_K_CAPTIONS, TEXT_RAG_CAPTION_SORT_BY,
+        MAX_LENGTH, CUE_CTX_TOKENS_PER_CAPTION, TOP_K_CAPTIONS, TEXT_RAG_CAPTION_SORT_BY,
     )
     train_loader = DataLoader(
         train_dataset, batch_size=BATCH_SIZE, shuffle=True, num_workers=NUM_WORKERS,
-        pin_memory=True, drop_last=True, collate_fn=collate_fact_batch,
+        pin_memory=True, drop_last=True, collate_fn=collate_cue_batch,
         worker_init_fn=seed_worker, generator=create_seeded_generator(SEED),
     )
     val_loader = DataLoader(
         val_dataset, batch_size=BATCH_SIZE, shuffle=False, num_workers=NUM_WORKERS,
-        pin_memory=True, collate_fn=collate_fact_batch,
+        pin_memory=True, collate_fn=collate_cue_batch,
     )
     # Each rank owns a frozen text tower and CPU cache, shared by train and val.
     with accelerator.main_process_first():
-        fact_encoder = CachedCLIPFactEncoder(VISUAL_ENCODER_MODEL, accelerator.device, FACT_TEXT_BATCH_SIZE)
+        cue_encoder = CachedCLIPCueEncoder(VISUAL_ENCODER_MODEL, accelerator.device, CUE_TEXT_BATCH_SIZE)
 
     model = FactTokenRAGCaptioner(
         vocab_size=len(vocab), d_model=DMODEL, nheads=NHEADS, nlayers=NLAYERS,
         dropout=DROPOUT, max_length=MAX_LENGTH, pad_idx=vocab.pad_idx(),
         visual_feature_dim=train_dataset.feature_shape[-1],
-        fact_feature_dim=fact_encoder.output_dim, fusion_layers=FACT_FUSION_NLAYERS,
-        context_layers=CTX_NLAYERS, max_context_length=MAX_FACT_CTX_LENGTH,
+        cue_feature_dim=cue_encoder.output_dim, fusion_layers=CUE_FUSION_NLAYERS,
+        context_layers=CTX_NLAYERS, max_context_length=MAX_CUE_CTX_LENGTH,
     )
     optimizer = torch.optim.AdamW(trainable_parameters(model), lr=LEARNING_RATE, weight_decay=WEIGHT_DECAY)
     train_loader, val_loader = accelerator.prepare(train_loader, val_loader)
@@ -85,10 +85,10 @@ def main() -> None:
         accelerator.print(f"Resuming after epoch {start_epoch}; updates={optimizer_steps(lr_schedule)}")
     model, optimizer, scheduler = accelerator.prepare(model, optimizer, lr_schedule)
     accelerator.print(
-        f"Fact Attribute RAG; run mode={RUN_MODE}; CLIP Text={VISUAL_ENCODER_MODEL}; "
-        f"fact dim={fact_encoder.output_dim}; sort={TEXT_RAG_CAPTION_SORT_BY}; "
-        f"top K captions={TOP_K_CAPTIONS}; fusion layers={FACT_FUSION_NLAYERS}; "
-        f"fact context budget/caption={FACT_CTX_TOKENS_PER_CAPTION}; max context={MAX_FACT_CTX_LENGTH}; "
+        f"Cue Attribute RAG; run mode={RUN_MODE}; CLIP Text={VISUAL_ENCODER_MODEL}; "
+        f"cue dim={cue_encoder.output_dim}; sort={TEXT_RAG_CAPTION_SORT_BY}; "
+        f"top K captions={TOP_K_CAPTIONS}; fusion layers={CUE_FUSION_NLAYERS}; "
+        f"cue context budget/caption={CUE_CTX_TOKENS_PER_CAPTION}; max context={MAX_CUE_CTX_LENGTH}; "
         f"cache=lazy CPU RAM per process; feature shape={train_dataset.feature_shape}; "
         f"train rows={len(train_dataset):,}; val rows={len(val_dataset):,}; "
         f"batch/GPU={BATCH_SIZE}; global batch={BATCH_SIZE * accelerator.num_processes}; "
@@ -96,12 +96,12 @@ def main() -> None:
     )
     for epoch in range(start_epoch, NUM_EPOCHS):
         train_loss = train_one_epoch(
-            model, train_loader, optimizer, vocab.pad_idx(), accelerator, fact_encoder,
+            model, train_loader, optimizer, vocab.pad_idx(), accelerator, cue_encoder,
             MAX_GRAD_NORM, show_progress=True, scheduler=scheduler,
             include_cls_token=False,
         )
         val_loss = evaluate_one_epoch(
-            model, val_loader, vocab.pad_idx(), accelerator, fact_encoder, show_progress=True,
+            model, val_loader, vocab.pad_idx(), accelerator, cue_encoder, show_progress=True,
             include_cls_token=False,
         )
         accelerator.print(
@@ -119,7 +119,7 @@ def main() -> None:
                 LAST_CHECKPOINT_PATH, model, optimizer, epoch + 1, train_loss,
                 best_val_loss, accelerator, scheduler=scheduler,
             )
-    accelerator.print("TRAINING COMPLETE Fact Attribute RAG!")
+    accelerator.print("TRAINING COMPLETE Cue Attribute RAG!")
     accelerator.wait_for_everyone()
 
 

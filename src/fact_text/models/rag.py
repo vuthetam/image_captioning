@@ -3,18 +3,18 @@ from torch import Tensor, nn
 
 from src.fact_text.decoder import FactTextRAGDecoder
 from src.fact_text.encoder import TextContextEncoder
-from src.shared.facts.fusion import FactFusionEncoder
+from src.shared.cues.fusion import SemanticCueFusionEncoder
 
 
-class FactTextRAGCaptioner(FactFusionEncoder):
-    """Append contextualized retrieved captions to image-fact fusion memory."""
+class FactTextRAGCaptioner(SemanticCueFusionEncoder):
+    """Append contextualized retrieved captions to image-cue fusion memory."""
 
     def __init__(self, vocab_size: int, d_model: int, nheads: int, nlayers: int,
                  dropout: float, max_length: int, pad_idx: int,
-                 visual_feature_dim: int, fact_feature_dim: int, context_layers: int,
+                 visual_feature_dim: int, cue_feature_dim: int, context_layers: int,
                  max_context_length: int, fusion_layers: int = 1):
         super().__init__(
-            visual_feature_dim, fact_feature_dim, d_model, nheads, dropout, fusion_layers,
+            visual_feature_dim, cue_feature_dim, d_model, nheads, dropout, fusion_layers,
         )
         self.shared_embedding = nn.Embedding(vocab_size, d_model, padding_idx=pad_idx)
         self.context_encoder = TextContextEncoder(
@@ -28,8 +28,8 @@ class FactTextRAGCaptioner(FactFusionEncoder):
             embedding=self.shared_embedding,
         )
 
-    def encode_memory(self, visual_inputs: Tensor, fact_features: Tensor,
-                      fact_attention_mask: Tensor, rag_input_ids: Tensor,
+    def encode_memory(self, visual_inputs: Tensor, cue_features: Tensor,
+                      cue_attention_mask: Tensor, rag_input_ids: Tensor,
                       rag_attention_mask: Tensor, include_cls_token: bool = False
                       ) -> tuple[Tensor, Tensor]:
         if rag_input_ids.ndim != 2 or rag_input_ids.shape != rag_attention_mask.shape:
@@ -39,7 +39,7 @@ class FactTextRAGCaptioner(FactFusionEncoder):
         if not rag_attention_mask.ne(0).any(dim=1).all():
             raise ValueError("Each sample must contain at least one caption context token.")
         fused_memory, _, _ = self.encode_fusion(
-            visual_inputs, fact_features, fact_attention_mask,
+            visual_inputs, cue_features, cue_attention_mask,
             include_cls_token=include_cls_token,
         )
         context_memory = self.context_encoder(rag_input_ids, rag_attention_mask)
@@ -54,10 +54,10 @@ class FactTextRAGCaptioner(FactFusionEncoder):
         return memory, memory_padding_mask
 
     def forward(self, visual_inputs: Tensor, input_ids: Tensor, attention_mask: Tensor,
-                fact_features: Tensor, fact_attention_mask: Tensor, rag_input_ids: Tensor,
+                cue_features: Tensor, cue_attention_mask: Tensor, rag_input_ids: Tensor,
                 rag_attention_mask: Tensor, include_cls_token: bool = False) -> Tensor:
         memory, memory_padding_mask = self.encode_memory(
-            visual_inputs, fact_features, fact_attention_mask, rag_input_ids, rag_attention_mask,
+            visual_inputs, cue_features, cue_attention_mask, rag_input_ids, rag_attention_mask,
             include_cls_token=include_cls_token,
         )
         logits = self.decoder(

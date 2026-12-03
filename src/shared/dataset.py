@@ -11,7 +11,7 @@ import numpy as np
 
 
 def rag_caption_order(caption_count: int, caption_sort_by: str, scores=None, context=""):
-    """Return a stable caption order shared by caption and fact contexts."""
+    """Return a stable caption order shared by caption and cue contexts."""
     if caption_sort_by not in {"clip", "itm"}:
         raise ValueError("caption_sort_by must be 'clip' or 'itm'.")
     if caption_sort_by == "clip":

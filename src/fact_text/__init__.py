@@ -1,1 +1,1 @@
-"""Captioning with image-fact fusion and retrieved caption token memory."""
+"""Captioning with image-cue fusion and retrieved caption token memory."""

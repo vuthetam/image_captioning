@@ -1,4 +1,4 @@
-"""Fact-token selection, empty memory and one-batch offline script checks."""
+"""Cue-token selection, empty memory and one-batch offline script checks."""
 
 import copy
 import importlib
@@ -15,14 +15,14 @@ import pandas as pd
 import pyarrow.parquet as pq
 import torch
 
-from src.fact_fusion.models import FactRAGCaptioner
-from src.fact_token.dataset import RAGFeatureDataset, encode_fact_context, load_fact_token_context_lookup, tokenize_fact
+from src.semantic_cue_fusion.models import SemanticCueFusionCaptioner
+from src.fact_token.dataset import RAGFeatureDataset, encode_cue_context, load_cue_token_context_lookup, tokenize_cue
 from src.fact_token.models import FactTokenRAGCaptioner
-from src.shared.facts.encoder import CachedCLIPFactEncoder
+from src.shared.cues.encoder import CachedCLIPCueEncoder
 from src.shared.inference import beam_search
 from src.shared.utils import setup_reproducibility
 from src.shared.vocabulary import Vocabulary
-from test_fact_rag import TinyTokenizer, close_loader_stores, tiny_clip, write_context
+from test_semantic_cue_fusion import TinyTokenizer, close_loader_stores, tiny_clip, write_context
 
 
 def context_rows(empty=False):
@@ -45,32 +45,32 @@ def vocabulary():
 def make_model():
     return FactTokenRAGCaptioner(
         vocab_size=12, d_model=16, nheads=2, nlayers=1, dropout=0., max_length=6,
-        pad_idx=0, visual_feature_dim=6, fact_feature_dim=8,
+        pad_idx=0, visual_feature_dim=6, cue_feature_dim=8,
         context_layers=1, max_context_length=12,
     )
 
 
 def inputs():
     return dict(
-        visual_inputs=torch.randn(2, 4, 6), fact_features=torch.randn(2, 3, 8),
-        fact_attention_mask=torch.tensor([[True, False, False], [True, True, True]]),
+        visual_inputs=torch.randn(2, 4, 6), cue_features=torch.randn(2, 3, 8),
+        cue_attention_mask=torch.tensor([[True, False, False], [True, True, True]]),
         rag_input_ids=torch.tensor([[4, 5, 2, 0], [0, 0, 0, 0]]),
         rag_attention_mask=torch.tensor([[1, 1, 1, 0], [0, 0, 0, 0]]),
     )
 
 
 class FactTokenDatasetTests(unittest.TestCase):
-    def test_tokenizer_deduplication_and_whole_fact_budgets(self):
-        self.assertEqual(tokenize_fact(" Man's T-shirt "), ["mans", "t", "shirt"])
+    def test_tokenizer_deduplication_and_whole_cue_budgets(self):
+        self.assertEqual(tokenize_cue(" Man's T-shirt "), ["mans", "t", "shirt"])
         vocab = vocabulary()
-        ids, mask = encode_fact_context(
+        ids, mask = encode_cue_context(
             [["red dog", "dog on grass"], [" red   dog ", "dog on grass"]], vocab, 6, 2,
         )
-        # A fact omitted from caption 1 can still be included from caption 2.
+        # A cue omitted from caption 1 can still be included from caption 2.
         self.assertEqual(vocab.decode(ids[mask.bool()].tolist()),
                          ["red", "dog", "<eos>", "dog", "on", "grass", "<eos>"])
         self.assertEqual(tuple(ids.shape), (12,))
-        ids, mask = encode_fact_context([["red dog", "red   dog"]], vocab, 6, 1)
+        ids, mask = encode_cue_context([["red dog", "red   dog"]], vocab, 6, 1)
         self.assertEqual(mask.sum().item(), 3)
         self.assertEqual(vocab.decode(ids[mask.bool()].tolist()), ["red", "dog", "<eos>"])
 
@@ -81,10 +81,10 @@ class FactTokenDatasetTests(unittest.TestCase):
             with h5py.File(features, "w") as handle:
                 handle["imgids"] = [7, 8]
                 handle["features"] = torch.randn(2, 4, 6).numpy()
-            self.assertEqual(load_fact_token_context_lookup(context, 1, "itm")[7], [["red dog", "dog on grass"]])
-            self.assertEqual(load_fact_token_context_lookup(context, 1, "clip")[7], [[]])
+            self.assertEqual(load_cue_token_context_lookup(context, 1, "itm")[7], [["red dog", "dog on grass"]])
+            self.assertEqual(load_cue_token_context_lookup(context, 1, "clip")[7], [[]])
             dataset = RAGFeatureDataset(pd.DataFrame({"imgid": [7, 8]}), vocabulary(), features, context, 8, 1)
-            self.assertEqual(dataset.fact_lookup[7], ["dog", "red dog", "dog on grass"])
+            self.assertEqual(dataset.cue_lookup[7], ["dog", "red dog", "dog on grass"])
             self.assertEqual(dataset[0][3].sum().item(), 7)
             self.assertEqual(dataset[1][1], ["tree"])
             self.assertEqual(dataset[1][3].sum().item(), 0)
@@ -94,10 +94,10 @@ class FactTokenDatasetTests(unittest.TestCase):
             values = context_rows()
             values[0]["attribute_texts"][1] = ["red motorbike"]
             write_context(context, values)
-            self.assertEqual(load_fact_token_context_lookup(context, 1)[7][0][0], "red motorbike")
+            self.assertEqual(load_cue_token_context_lookup(context, 1)[7][0][0], "red motorbike")
             values[1]["object_texts"] = [[]]
             write_context(context, values)
-            with self.assertRaisesRegex(ValueError, "No facts selected"):
+            with self.assertRaisesRegex(ValueError, "No cues selected"):
                 RAGFeatureDataset(pd.DataFrame({"imgid": [8]}), vocabulary(), features, context, 8, 1)
 
 
@@ -128,7 +128,7 @@ class FactTokenMemoryTests(unittest.TestCase):
         hook = model.context_encoder.register_forward_pre_hook(lambda module, args: sizes.append(args[0].size(0)))
         with torch.no_grad():
             memory, padding = model.encode_memory(**values)
-            fused = FactRAGCaptioner.encode_memory(model, values["visual_inputs"], values["fact_features"], values["fact_attention_mask"])
+            fused = SemanticCueFusionCaptioner.encode_memory(model, values["visual_inputs"], values["cue_features"], values["cue_attention_mask"])
         hook.remove()
         self.assertEqual(sizes, [1])
         torch.testing.assert_close(memory[:, :3], fused, rtol=0, atol=0)
@@ -154,7 +154,7 @@ class FactTokenMemoryTests(unittest.TestCase):
         loss = model(**values, input_ids=ids, attention_mask=ids.ne(0)).sum()
         loss.backward()
         self.assertTrue(torch.isfinite(loss))
-        self.assertGreater(model.fact_projector[0].weight.grad.abs().sum().item(), 0)
+        self.assertGreater(model.cue_projector[0].weight.grad.abs().sum().item(), 0)
         self.assertTrue(all(parameter.grad is None for parameter in model.context_encoder.parameters()))
 
     def test_padding_invariance_and_branch_gradients(self):
@@ -163,7 +163,7 @@ class FactTokenMemoryTests(unittest.TestCase):
         expected = model(**values, input_ids=ids, attention_mask=ids.ne(0))
         changed = {name: value.clone() for name, value in values.items()}
         changed["visual_inputs"][:, 0] += 1000
-        changed["fact_features"][~values["fact_attention_mask"]] += 1000
+        changed["cue_features"][~values["cue_attention_mask"]] += 1000
         changed["rag_input_ids"][values["rag_attention_mask"].eq(0)] = 9
         actual = model(**changed, input_ids=ids, attention_mask=ids.ne(0))
         torch.testing.assert_close(actual, expected)
@@ -183,13 +183,13 @@ class FactTokenScriptTests(unittest.TestCase):
                 self.run_pipeline(empty)
 
     def run_pipeline(self, empty):
-        train = importlib.import_module("script.fact_token_rag.train")
-        generate = importlib.import_module("script.fact_token_rag.generate_captions")
+        train = importlib.import_module("script.fact_token.train")
+        generate = importlib.import_module("script.fact_token.generate_captions")
         accelerator, text_model, tokenizer = Accelerator(cpu=True), tiny_clip(), TinyTokenizer()
         initial_text, encoders = copy.deepcopy(text_model.state_dict()), []
 
         def make_encoder(*args):
-            encoder = CachedCLIPFactEncoder(*args)
+            encoder = CachedCLIPCueEncoder(*args)
             encoders.append(encoder)
             return encoder
 
@@ -207,8 +207,8 @@ class FactTokenScriptTests(unittest.TestCase):
             common = dict(
                 BATCH_SIZE=3, NUM_WORKERS=0, DMODEL=16, NHEADS=2, NLAYERS=1,
                 DROPOUT=0., MAX_LENGTH=6, CTX_NLAYERS=1,
-                FACT_CTX_TOKENS_PER_CAPTION=8, MAX_FACT_CTX_LENGTH=8,
-                FACT_FUSION_NLAYERS=1, FACT_TEXT_BATCH_SIZE=2, VISUAL_ENCODER_MODEL="test/clip",
+                CUE_CTX_TOKENS_PER_CAPTION=8, MAX_CUE_CTX_LENGTH=8,
+                CUE_FUSION_NLAYERS=1, CUE_TEXT_BATCH_SIZE=2, VISUAL_ENCODER_MODEL="test/clip",
                 TEXT_RAG_CAPTION_SORT_BY="itm", TOP_K_CAPTIONS=1,
                 VOCAB_PATH=vocabulary().save(root / "vocab.json"),
                 BEST_CHECKPOINT_PATH=root / "best.pth", RUN_MODE="fact_token_test",
@@ -220,22 +220,22 @@ class FactTokenScriptTests(unittest.TestCase):
                               TEST_DF_PATH=test_split, TEST_I2T_PATH=context, TEST_VISUAL_FEATURES_PATH=features)
             cleanup.enter_context(patch.multiple(train, **training))
             cleanup.enter_context(patch.multiple(generate, **generation))
-            cleanup.enter_context(patch("src.shared.facts.encoder.AutoTokenizer.from_pretrained", return_value=tokenizer))
-            cleanup.enter_context(patch("src.shared.facts.encoder.CLIPTextModelWithProjection.from_pretrained", return_value=text_model))
+            cleanup.enter_context(patch("src.shared.cues.encoder.AutoTokenizer.from_pretrained", return_value=tokenizer))
+            cleanup.enter_context(patch("src.shared.cues.encoder.CLIPTextModelWithProjection.from_pretrained", return_value=text_model))
             accelerator_factory = cleanup.enter_context(patch.object(train, "Accelerator", return_value=accelerator))
             cleanup.enter_context(patch.object(generate, "Accelerator", return_value=accelerator))
-            cleanup.enter_context(patch.object(train, "CachedCLIPFactEncoder", side_effect=make_encoder))
-            cleanup.enter_context(patch.object(generate, "CachedCLIPFactEncoder", side_effect=make_encoder))
+            cleanup.enter_context(patch.object(train, "CachedCLIPCueEncoder", side_effect=make_encoder))
+            cleanup.enter_context(patch.object(generate, "CachedCLIPCueEncoder", side_effect=make_encoder))
             train.main()
             self.assertTrue(accelerator_factory.call_args.kwargs["kwargs_handlers"][0].find_unused_parameters)
             checkpoint = torch.load(common["BEST_CHECKPOINT_PATH"], weights_only=True)
             self.assertEqual(checkpoint["epoch"], 1)
             self.assertEqual(checkpoint["global_step"], 1)
             self.assertTrue(torch.isfinite(torch.tensor(checkpoint["train_loss"])))
-            expected_facts, expected_calls = (2, 1) if empty else (4, 2)
-            self.assertEqual(len(encoders[0].cache), expected_facts)
+            expected_cues, expected_calls = (2, 1) if empty else (4, 2)
+            self.assertEqual(len(encoders[0].cache), expected_cues)
             self.assertEqual(len(tokenizer.calls), expected_calls)
-            with patch("src.fact_token_rag.inference_rag.beam_search", wraps=beam_search) as search:
+            with patch("src.fact_token.inference_rag.beam_search", wraps=beam_search) as search:
                 generate.main()
             self.assertEqual(search.call_count, 1)
             padding = search.call_args.kwargs["memory_key_padding_mask"]
@@ -245,7 +245,7 @@ class FactTokenScriptTests(unittest.TestCase):
             predictions = json.loads(generation["PREDICTIONS_PATH"].read_text(encoding="utf-8"))
             self.assertEqual([row["imgid"] for row in predictions], [7, 8])
             self.assertEqual([row["cocoid"] for row in predictions], [101, 202])
-            self.assertEqual(len(encoders[1].cache), expected_facts)
+            self.assertEqual(len(encoders[1].cache), expected_cues)
             self.assertEqual(len(tokenizer.calls), expected_calls * 2)
             for name, value in text_model.state_dict().items():
                 torch.testing.assert_close(value, initial_text[name], rtol=0, atol=0)

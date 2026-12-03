@@ -66,7 +66,7 @@ Không đưa softmax vào trước hàm cross-entropy nhận logits. Khi generat
 ## 4. Biến thể theo fact
 
 ```text
-F_j = fact embedding sau fact_projector (Linear → LayerNorm)
+F_j = fact embedding sau cue_projector (Linear → LayerNorm)
 g_tj = sigmoid(MLP_fact(concat(h_t, F_j)))
 
 b_t(w) = max(g_tj với các fact j chứa token ID w)
@@ -97,7 +97,7 @@ b_t(w) = g_t(w) nếu w là ứng viên; ngược lại bằng 0
 - Một MLP dùng chung cho tất cả token ứng viên và timesteps trong mô hình này.
 - Dedup token IDs trên toàn bộ facts của một ảnh, giữ thứ tự gặp đầu tiên. Mỗi token ứng viên chỉ tính gate một lần mỗi timestep.
 - Nhánh fusion vẫn dùng CLIP Text và cache như Fact RAG. Chỉ nhánh tính token bias dùng embedding decoder.
-- Candidate IDs và mask được tạo bởi `src/fact_fusion_token_bias/tokenizer.py`. Hàm tách từ `tokenize_fact()` được import trực tiếp từ tokenizer của fact bias để giữ cùng quy tắc; việc dedup toàn ảnh nằm riêng trong pipeline token bias.
+- Candidate IDs và mask được tạo bởi `src/fact_fusion_token_bias/tokenizer.py`. Hàm tách từ `tokenize_cue()` được import trực tiếp từ tokenizer của fact bias để giữ cùng quy tắc; việc dedup toàn ảnh nằm riêng trong pipeline token bias.
 - `TokenBiasCaptionDecoder` dùng MLP `Linear(2D, D) → ReLU → Linear(D, 1) → Sigmoid` và `initial_alpha=0.1` như fact bias. Lớp Linear đầu cũng được tính bằng hai phép chiếu tương đương concatenate; embedding token tra trực tiếp từ `self.embedding`.
 - Candidate IDs hợp lệ là duy nhất trong mỗi ảnh, nên gate được ghi trực tiếp vào vị trí vocabulary bằng `scatter`, không cần reduce `max` giữa các facts.
 
@@ -148,9 +148,9 @@ MLP mặc định đã dùng cho biến thể theo fact: `Linear(2D, D) → ReLU
 
 ## 8. Những điểm đã kiểm tra trong mã nguồn hiện tại
 
-- `src/shared/facts/dataset.py`: `load_rag_fact_lookup()` đã sort captions, chọn top-k, gom đủ ba loại facts và dedup; dùng làm nguồn facts chung cho fusion và bias.
-- `src/shared/facts/encoder.py`: `CachedCLIPFactEncoder` đã đóng băng CLIP, cache lười CPU theo process và trả fact features cùng mask.
-- `src/shared/facts/fusion.py`: `encode_fusion()` đã trả `(fused_memory, fact_memory, fact_padding_mask)`; `fact_memory` chính là `F` cần cho fact bias.
+- `src/shared/cues/dataset.py`: `load_rag_cue_lookup()` đã sort captions, chọn top-k, gom đủ ba loại facts và dedup; dùng làm nguồn facts chung cho fusion và bias.
+- `src/shared/cues/encoder.py`: `CachedCLIPCueEncoder` đã đóng băng CLIP, cache lười CPU theo process và trả fact features cùng mask.
+- `src/shared/cues/fusion.py`: `encode_fusion()` đã trả `(fused_memory, cue_memory, cue_padding_mask)`; `cue_memory` chính là `F` cần cho fact bias.
 - `src/fact_rag/models/rag.py`: captioner hiện chỉ lấy fused memory rồi gọi decoder.
 - `src/shared/decoder.py`: `TransformerCaptionDecoder.forward()` hiện trả thẳng `out_fc(out)`, chưa cung cấp hidden states cho nhánh bias. Cần cách truy cập `out` trong pipeline mới mà giữ hành vi decoder cũ.
 - `src/shared/vocabulary.py`: `Vocabulary` ánh xạ các tokens có sẵn sang IDs; không có tokenizer raw text riêng. OOV hiện ánh xạ về `<unk>`, vì vậy nhánh bias phải lọc OOV/special IDs rõ ràng.
@@ -193,23 +193,23 @@ MLP mặc định đã dùng cho biến thể theo fact: `Linear(2D, D) → ReLU
 ## 12. Trạng thái triển khai biến thể theo fact
 
 - Đã thêm captioner, decoder/gate, tokenizer ánh xạ vocabulary, engine train/validation và inference cho `fact_fusion_fact_bias`.
-- Captioner nằm trong `src/fact_fusion_fact_bias/model.py`. `encode_memory()` trả `(memory, fact_memory, fact_padding_mask)` và được dùng chung bởi `forward()` và inference; generate tính bộ ba này một lần mỗi batch, trước beam search.
+- Captioner nằm trong `src/fact_fusion_fact_bias/model.py`. `encode_memory()` trả `(memory, cue_memory, cue_padding_mask)` và được dùng chung bởi `forward()` và inference; generate tính bộ ba này một lần mỗi batch, trước beam search.
 - Tái sử dụng trực tiếp dataset/collate, CLIP encoder/cache, fusion, scheduler/checkpoint và beam search chung. Theo yêu cầu chuẩn hóa sau đó, causal mask và target padding mask trong `src/shared/decoder.py` được đổi từ float sang boolean, đồng thời cập nhật target padding mask của decoder fact bias. Giữ nguyên tên và kích thước trọng số.
 - Lớp chuyển tiếp cho beam search expand static facts theo từng ảnh/beam. Các beam cùng ảnh dùng cùng facts, nên việc đổi thứ tự beam trong ảnh không làm lệch facts. Bias chỉ tính cho timestep cuối khi generate.
 - `tokenizer.py` dùng dấu câu làm ranh giới từ, giữ nguyên chuỗi special token để lọc bằng vocabulary. Không thay chuỗi CLIP đầu vào.
-- Đã chạy `python -m unittest discover -s tests -p test_fact_fusion_fact_bias.py -v`: cả 7 kiểm tra đều qua. Bao gồm tokenizer/dedup/OOV, đối chiếu MLP + max với công thức tham chiếu, fusion và logits khi tắt bias khớp Fact RAG, gradient (kể cả toàn OOV), beam search không trộn facts giữa ảnh, CUDA FP16 forward/backward/search và một batch train/validation/generate bằng scripts với `num_workers=0`. CLIP trong kiểm tra được khởi tạo nhỏ tại chỗ, không tải model pretrained.
+- Đã chạy `python -m unittest discover -s tests -p test_cue_fusion_cue_bias.py -v`: cả 7 kiểm tra đều qua. Bao gồm tokenizer/dedup/OOV, đối chiếu MLP + max với công thức tham chiếu, fusion và logits khi tắt bias khớp Fact RAG, gradient (kể cả toàn OOV), beam search không trộn facts giữa ảnh, CUDA FP16 forward/backward/search và một batch train/validation/generate bằng scripts với `num_workers=0`. CLIP trong kiểm tra được khởi tạo nhỏ tại chỗ, không tải model pretrained.
 - Chưa train/generate trên toàn bộ dữ liệu và chưa chạy nhiều GPU thực tế. Hướng dẫn sử dụng nằm trong `docs/SCRIPT.md`.
 - Kiểm tra riêng trước/sau chuẩn hóa mask trên cùng trọng số: shared decoder và fact bias decoder load state dict cũ với `strict=True`, beam search cho cùng chuỗi token, backward hữu hạn trên CPU FP32, CUDA FP32 và CUDA FP16. Sai khác logits tối đa khoảng `2.4e-7` ở FP32 và `0` ở CUDA FP16 trong batch thử; đây không phải đánh giá lại metrics trên toàn bộ test set.
-- Sau chuẩn hóa, 24 tests của Fact RAG, Fact Token, Fact Attribute và Fact Fusion Fact Bias đều qua, gồm smoke tests train/validation/generate một batch với `num_workers=0` và các kiểm tra CUDA FP16. Đã sửa import tên script cũ trong ba bộ tests cho khớp `train.py`/`generate_captions.py`, cùng assertion checkpoint cho tên `fact_gate_mlp` hiện tại.
+- Sau chuẩn hóa, 24 tests của Fact RAG, Fact Token, Fact Attribute và Fact Fusion Fact Bias đều qua, gồm smoke tests train/validation/generate một batch với `num_workers=0` và các kiểm tra CUDA FP16. Đã sửa import tên script cũ trong ba bộ tests cho khớp `train.py`/`generate_captions.py`, cùng assertion checkpoint cho tên `cue_gate_mlp` hiện tại.
 
 ## 13. Trạng thái triển khai biến thể theo token
 
 - Mã nguồn trong `src/fact_fusion_token_bias`: `model.py`, `decoder.py`, `tokenizer.py`, `engine_rag.py`, `inference_rag.py`. Scripts là `script/fact_fusion_token_bias/train.py` và `generate_captions.py`.
-- Dùng nguyên shared dataset/collate, CLIP encoder/cache và `FactFusionEncoder`. Cả fusion và token bias lấy từ cùng danh sách đầy đủ objects/attributes/triplets sau sort/top-k/dedup facts.
+- Dùng nguyên shared dataset/collate, CLIP encoder/cache và `SemanticCueFusionEncoder`. Cả fusion và token bias lấy từ cùng danh sách đầy đủ objects/attributes/triplets sau sort/top-k/dedup facts.
 - `encode_memory()` trả fused memory dạng Tensor như Fact RAG. Projected CLIP facts chỉ dùng trong fusion; gate token nhận hidden states và raw token embeddings của decoder. Chỉ có một bảng embedding decoder trong model/checkpoint.
 - Tokenizer dedup IDs trên toàn bộ facts của từng ảnh, không áp dụng token budget. Mẫu toàn OOV giữ một slot padding có mask False, bias bằng 0; gate vẫn nằm trong autograd với gradient 0 để tránh nhánh bị bỏ hẳn trong forward.
 - Train giữ teacher forcing, chuẩn hóa loss theo token thật, optimizer/scheduler/checkpoint như fact bias. Alpha mặc định 0.1 và tự học; script không cần truyền giá trị mặc định. Khi generate, candidate IDs/mask được expand theo beam trong `_TokenBiasBeamDecoder` và bias được tính cho timestep cuối.
-- Đã chạy `python -m unittest discover -s tests -p test_fact_fusion_token_bias.py -v`: 9 tests đều qua. Kiểm tra dedup toàn ảnh, special/OOV/padding, gate và gradient khớp MLP concatenate tham chiếu, gradient qua chính embedding decoder, fusion và logits khi tắt bias khớp Fact RAG, alpha mặc định/ghi đè, beam routing và CUDA FP16.
+- Đã chạy `python -m unittest discover -s tests -p test_cue_fusion_token_bias.py -v`: 9 tests đều qua. Kiểm tra dedup toàn ảnh, special/OOV/padding, gate và gradient khớp MLP concatenate tham chiếu, gradient qua chính embedding decoder, fusion và logits khi tắt bias khớp Fact RAG, alpha mặc định/ghi đè, beam routing và CUDA FP16.
 - Smoke test scripts train/validation/generate đúng một batch với `num_workers=0`, CLIP nhỏ khởi tạo tại chỗ. Kiểm tra cache train–validation, cache mới khi generate, checkpoint có gate/alpha và predictions có `imgid`, `cocoid`, `caption`.
 - Chưa chạy toàn bộ dữ liệu, chưa kiểm thử nhiều GPU thực tế và chưa benchmark tốc độ. Hạn chế tính val loss khi Accelerate lặp mẫu ở batch cuối nhiều GPU vẫn giống các pipeline hiện có.
 - Lần triển khai token bias không sửa source của pipeline fact bias hoặc các thành phần shared.

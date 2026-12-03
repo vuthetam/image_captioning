@@ -1,1 +1,1 @@
-"""Captioning with fused image-fact memory and directly accessible facts."""
+"""Captioning with fused image-cue memory and directly accessible cues."""

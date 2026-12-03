@@ -1,4 +1,4 @@
-"""Use shared beam search with each image's deduplicated fact token candidates."""
+"""Use shared beam search with each image's deduplicated cue token candidates."""
 
 from typing import Iterable
 
@@ -8,7 +8,7 @@ from torch import nn
 from tqdm.auto import tqdm
 
 from src.fact_fusion_token_bias.tokenizer import encode_candidate_token_ids
-from src.shared.facts.encoder import CachedCLIPFactEncoder
+from src.shared.cues.encoder import CachedCLIPCueEncoder
 from src.shared.inference import beam_search
 from src.shared.vocabulary import Vocabulary
 
@@ -35,7 +35,7 @@ class _TokenBiasBeamDecoder(nn.Module):
 @torch.no_grad()
 def generate_captions(
     model: nn.Module, dataloader: Iterable, vocab: Vocabulary, beam_size: int,
-    max_length: int, accelerator: Accelerator, fact_encoder: CachedCLIPFactEncoder,
+    max_length: int, accelerator: Accelerator, cue_encoder: CachedCLIPCueEncoder,
     length_penalty: float = 1.0, show_progress: bool = False,
     include_cls_token: bool = False,
 ) -> dict[int, list[str]]:
@@ -44,16 +44,16 @@ def generate_captions(
     captions = {}
     iterator = tqdm(
         dataloader, disable=not (show_progress and accelerator.is_local_main_process),
-        leave=False, desc="Generating Fact Fusion Token Bias",
+        leave=False, desc="Generating Cue Fusion Token Bias",
     )
-    for visual_inputs, facts, image_ids in iterator:
+    for visual_inputs, cues, image_ids in iterator:
         visual_inputs = visual_inputs.to(accelerator.device)
         image_ids = image_ids.to(accelerator.device)
-        fact_features, fact_mask = fact_encoder.encode(facts)
-        candidate_token_ids, candidate_token_mask = encode_candidate_token_ids(facts, vocab, accelerator.device)
+        cue_features, cue_mask = cue_encoder.encode(cues)
+        candidate_token_ids, candidate_token_mask = encode_candidate_token_ids(cues, vocab, accelerator.device)
         with accelerator.autocast():
             memory = base_model.encode_memory(
-                visual_inputs, fact_features, fact_mask, include_cls_token=include_cls_token,
+                visual_inputs, cue_features, cue_mask, include_cls_token=include_cls_token,
             )
             beam_decoder = _TokenBiasBeamDecoder(
                 base_model.decoder, candidate_token_ids, candidate_token_mask, beam_size,

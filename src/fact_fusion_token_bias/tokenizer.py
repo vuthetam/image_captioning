@@ -1,28 +1,28 @@
-"""Collect unique decoder vocabulary candidates from the selected fusion facts."""
+"""Collect unique decoder vocabulary candidates from the selected fusion cues."""
 
 from typing import Sequence
 
 import torch
 from torch import Tensor
 
-from src.shared.facts.tokenizer import tokenize_fact
+from src.shared.cues.tokenizer import tokenize_cue
 from src.shared.vocabulary import Vocabulary
 
 
 def encode_candidate_token_ids(
-    facts_per_sample: Sequence[Sequence[str]], vocab: Vocabulary, device,
+    cues_per_sample: Sequence[Sequence[str]], vocab: Vocabulary, device,
 ) -> tuple[Tensor, Tensor]:
-    """Deduplicate token IDs across all facts of each image, in encounter order."""
-    if not facts_per_sample or any(not facts for facts in facts_per_sample):
-        raise ValueError("Each sample must contain at least one fact.")
+    """Deduplicate token IDs across all cues of each image, in encounter order."""
+    if not cues_per_sample or any(not cues for cues in cues_per_sample):
+        raise ValueError("Each sample must contain at least one cue.")
 
     special_ids = {vocab.stoi[token] for token in vocab.special_tokens}
     batch_token_ids = []
-    for facts in facts_per_sample:
+    for cues in cues_per_sample:
         token_ids = []
         seen = set()
-        for fact in facts:
-            for word in tokenize_fact(fact):
+        for cue in cues:
+            for word in tokenize_cue(cue):
                 token_id = vocab.stoi.get(word)
                 if token_id is None or token_id in special_ids or token_id in seen:
                     continue
@@ -30,9 +30,9 @@ def encode_candidate_token_ids(
                 token_ids.append(token_id)
         batch_token_ids.append(token_ids)
 
-    # An all-OOV sample keeps masked padding; fusion still uses its original facts.
+    # An all-OOV sample keeps masked padding; fusion still uses its original cues.
     max_tokens = max(1, max(len(token_ids) for token_ids in batch_token_ids))
-    shape = (len(facts_per_sample), max_tokens)
+    shape = (len(cues_per_sample), max_tokens)
     candidate_token_ids = torch.full(shape, vocab.pad_idx(), dtype=torch.long)
     candidate_token_mask = torch.zeros(shape, dtype=torch.bool)
     for sample_index, token_ids in enumerate(batch_token_ids):

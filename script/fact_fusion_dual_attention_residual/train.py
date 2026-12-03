@@ -1,4 +1,4 @@
-"""Train a captioner with fact fusion and gated parallel visual/fact cross-attention."""
+"""Train a captioner with cue fusion and gated parallel visual/cue cross-attention."""
 import os
 import sys
 from pathlib import Path
@@ -13,15 +13,15 @@ PROJECT_ROOT = Path(__file__).resolve().parents[2]
 if str(PROJECT_ROOT) not in sys.path:
     sys.path.insert(0, str(PROJECT_ROOT))
 
-from src.fact_fusion_dual_attention_residual.dataset import RAGFeatureCaptionDataset, collate_fact_batch
-from src.shared.facts.encoder import CachedCLIPFactEncoder
+from src.fact_fusion_dual_attention_residual.dataset import RAGFeatureCaptionDataset, collate_cue_batch
+from src.shared.cues.encoder import CachedCLIPCueEncoder
 from src.fact_fusion_dual_attention_residual.engine_rag import evaluate_one_epoch, train_one_epoch
 from src.fact_fusion_dual_attention_residual.model import FactFusionDualAttentionCaptioner
 from src.shared.checkpoint import load_checkpoint, save_checkpoint
 from src.shared.config import (
     SEED,
-    BATCH_SIZE, BEST_CHECKPOINT_PATH, DMODEL, DROPOUT, FACT_FUSION_NLAYERS,
-    FACT_TEXT_BATCH_SIZE, LAST_CHECKPOINT_PATH, LEARNING_RATE, MAX_GRAD_NORM,
+    BATCH_SIZE, BEST_CHECKPOINT_PATH, DMODEL, DROPOUT, CUE_FUSION_NLAYERS,
+    CUE_TEXT_BATCH_SIZE, LAST_CHECKPOINT_PATH, LEARNING_RATE, MAX_GRAD_NORM,
     MAX_LENGTH, MIN_LR_RATIO, NHEADS, NLAYERS, NUM_EPOCHS, NUM_WORKERS, RUN_MODE,
     TEXT_RAG_CAPTION_SORT_BY, TOP_K_CAPTIONS, TRAIN_DF_PATH, TRAIN_I2T_PATH,
     TRAIN_VISUAL_FEATURES_PATH, VAL_DF_PATH, VAL_I2T_PATH, VAL_VISUAL_FEATURES_PATH,
@@ -37,7 +37,7 @@ from src.shared.vocabulary import Vocabulary
 
 def main() -> None:
     setup_reproducibility(SEED)
-    # Empty direct-fact batches can leave the new branch unused on some ranks.
+    # Empty direct-cue batches can leave the new branch unused on some ranks.
     accelerator = Accelerator(kwargs_handlers=[DistributedDataParallelKwargs(find_unused_parameters=True)])
     log_reproducibility(accelerator, SEED)
     vocab = Vocabulary.load(VOCAB_PATH)
@@ -51,22 +51,22 @@ def main() -> None:
     )
     train_loader = DataLoader(
         train_dataset, batch_size=BATCH_SIZE, shuffle=True, num_workers=NUM_WORKERS,
-        pin_memory=True, drop_last=True, collate_fn=collate_fact_batch,
+        pin_memory=True, drop_last=True, collate_fn=collate_cue_batch,
         worker_init_fn=seed_worker, generator=create_seeded_generator(SEED),
     )
     val_loader = DataLoader(
         val_dataset, batch_size=BATCH_SIZE, shuffle=False, num_workers=NUM_WORKERS,
-        pin_memory=True, collate_fn=collate_fact_batch,
+        pin_memory=True, collate_fn=collate_cue_batch,
     )
     # Each rank owns a frozen text tower and CPU cache, shared by train and val.
     with accelerator.main_process_first():
-        fact_encoder = CachedCLIPFactEncoder(VISUAL_ENCODER_MODEL, accelerator.device, FACT_TEXT_BATCH_SIZE)
+        cue_encoder = CachedCLIPCueEncoder(VISUAL_ENCODER_MODEL, accelerator.device, CUE_TEXT_BATCH_SIZE)
 
     model = FactFusionDualAttentionCaptioner(
         vocab_size=len(vocab), d_model=DMODEL, nheads=NHEADS, nlayers=NLAYERS,
         dropout=DROPOUT, max_length=MAX_LENGTH, pad_idx=vocab.pad_idx(),
         visual_feature_dim=train_dataset.feature_shape[-1],
-        fact_feature_dim=fact_encoder.output_dim, fusion_layers=FACT_FUSION_NLAYERS,
+        cue_feature_dim=cue_encoder.output_dim, fusion_layers=CUE_FUSION_NLAYERS,
     )
     optimizer = torch.optim.AdamW(trainable_parameters(model), lr=LEARNING_RATE, weight_decay=WEIGHT_DECAY)
     train_loader, val_loader = accelerator.prepare(train_loader, val_loader)
@@ -82,9 +82,9 @@ def main() -> None:
         accelerator.print(f"Resuming after epoch {start_epoch}; updates={optimizer_steps(lr_schedule)}")
     model, optimizer, scheduler = accelerator.prepare(model, optimizer, lr_schedule)
     accelerator.print(
-        f"Fact Fusion Dual Attention Residual; run mode={RUN_MODE}; CLIP Text={VISUAL_ENCODER_MODEL}; "
-        f"fact dim={fact_encoder.output_dim}; sort={TEXT_RAG_CAPTION_SORT_BY}; "
-        f"top K captions={TOP_K_CAPTIONS}; fusion layers={FACT_FUSION_NLAYERS}; "
+        f"Cue Fusion Dual Attention Residual; run mode={RUN_MODE}; CLIP Text={VISUAL_ENCODER_MODEL}; "
+        f"cue dim={cue_encoder.output_dim}; sort={TEXT_RAG_CAPTION_SORT_BY}; "
+        f"top K captions={TOP_K_CAPTIONS}; fusion layers={CUE_FUSION_NLAYERS}; "
         f"cache=lazy CPU RAM per process; feature shape={train_dataset.feature_shape}; "
         f"train rows={len(train_dataset):,}; val rows={len(val_dataset):,}; "
         f"batch/GPU={BATCH_SIZE}; global batch={BATCH_SIZE * accelerator.num_processes}; "
@@ -93,12 +93,12 @@ def main() -> None:
     )
     for epoch in range(start_epoch, NUM_EPOCHS):
         train_loss = train_one_epoch(
-            model, train_loader, optimizer, vocab.pad_idx(), accelerator, fact_encoder,
+            model, train_loader, optimizer, vocab.pad_idx(), accelerator, cue_encoder,
             MAX_GRAD_NORM, show_progress=True, scheduler=scheduler,
             include_cls_token=False,
         )
         val_loss = evaluate_one_epoch(
-            model, val_loader, vocab.pad_idx(), accelerator, fact_encoder, show_progress=True,
+            model, val_loader, vocab.pad_idx(), accelerator, cue_encoder, show_progress=True,
             include_cls_token=False,
         )
         accelerator.print(
@@ -116,7 +116,7 @@ def main() -> None:
                 LAST_CHECKPOINT_PATH, model, optimizer, epoch + 1, train_loss,
                 best_val_loss, accelerator, scheduler=scheduler,
             )
-    accelerator.print("TRAINING COMPLETE Fact Fusion Dual Attention Residual!")
+    accelerator.print("TRAINING COMPLETE Cue Fusion Dual Attention Residual!")
     accelerator.wait_for_everyone()
     sys.stdout.flush()
     os._exit(0)

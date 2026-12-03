@@ -15,16 +15,16 @@ class DualCrossAttentionLayer(nn.TransformerDecoderLayer):
         if not math.isfinite(initial_gate) or not 0 < initial_gate < 1:
             raise ValueError("initial_gate must be finite and strictly between 0 and 1.")
         super().__init__(d_model, nhead, dim_feedforward=2048, dropout=dropout, batch_first=True)
-        self.fact_attention = nn.MultiheadAttention(d_model, nhead, dropout=dropout, batch_first=True)
+        self.cue_attention = nn.MultiheadAttention(d_model, nhead, dropout=dropout, batch_first=True)
         self.gate_img_norm = nn.LayerNorm(d_model)
-        self.gate_fact_norm = nn.LayerNorm(d_model)
+        self.gate_cue_norm = nn.LayerNorm(d_model)
         self.gate_mlp = nn.Sequential(
             nn.Linear(3 * d_model, d_model), nn.ReLU(), nn.Linear(d_model, 1), nn.Sigmoid(),
         )
         nn.init.zeros_(self.gate_mlp[2].weight)
         nn.init.constant_(self.gate_mlp[2].bias, math.log(initial_gate / (1 - initial_gate)))
 
-    def forward(self, tgt: Tensor, memory: Tensor, fact_memory: Tensor, fact_padding_mask: Tensor,
+    def forward(self, tgt: Tensor, memory: Tensor, cue_memory: Tensor, cue_padding_mask: Tensor,
                 active_indices: Tensor, tgt_mask: Tensor, tgt_key_padding_mask: Tensor | None = None,
                 memory_key_padding_mask: Tensor | None = None) -> Tensor:
         attended, _ = self.self_attn(
@@ -36,20 +36,20 @@ class DualCrossAttentionLayer(nn.TransformerDecoderLayer):
             hidden, memory, memory, key_padding_mask=memory_key_padding_mask, need_weights=False,
         )
         context = image_context
-        # Never send an all-padding fact row through attention.
+        # Never send an all-padding cue row through attention.
         if active_indices.numel():
             active_hidden = hidden.index_select(0, active_indices)
-            active_facts = fact_memory.index_select(0, active_indices)
-            active_padding_mask = fact_padding_mask.index_select(0, active_indices)
-            fact_context, _ = self.fact_attention(
-                active_hidden, active_facts, active_facts, key_padding_mask=active_padding_mask, need_weights=False,
+            active_cues = cue_memory.index_select(0, active_indices)
+            active_padding_mask = cue_padding_mask.index_select(0, active_indices)
+            cue_context, _ = self.cue_attention(
+                active_hidden, active_cues, active_cues, key_padding_mask=active_padding_mask, need_weights=False,
             )
             active_image_context = image_context.index_select(0, active_indices)
             gate_inputs = torch.cat([
-                active_hidden, self.gate_img_norm(active_image_context), self.gate_fact_norm(fact_context),
+                active_hidden, self.gate_img_norm(active_image_context), self.gate_cue_norm(cue_context),
             ], dim=-1)  # [active batch, steps, 3 * d_model]
             gate = self.gate_mlp(gate_inputs)  # [active batch, steps, 1]
-            combined_context = (1 - gate) * active_image_context + gate * fact_context
+            combined_context = (1 - gate) * active_image_context + gate * cue_context
             context = context.index_copy(0, active_indices, combined_context)
 
         hidden = self.norm2(hidden + self.dropout2(context))
@@ -71,13 +71,13 @@ class DualAttentionCaptionDecoder(nn.Module):
         ])
         self.out_fc = nn.Linear(d_model, vocab_size)
 
-    def forward(self, input_ids: Tensor, memory: Tensor, fact_memory: Tensor, fact_padding_mask: Tensor,
+    def forward(self, input_ids: Tensor, memory: Tensor, cue_memory: Tensor, cue_padding_mask: Tensor,
                 attention_mask: Tensor | None = None, memory_key_padding_mask: Tensor | None = None,
                 return_last_step_only: bool = False) -> Tensor:
-        if fact_memory.ndim != 3 or fact_memory.shape[:2] != fact_padding_mask.shape:
-            raise ValueError("Fact memory and padding mask must align as [batch, facts, d_model].")
-        if input_ids.size(0) != fact_memory.size(0) or memory.size(0) != input_ids.size(0):
-            raise ValueError("Caption, visual memory and fact memory batch sizes must match.")
+        if cue_memory.ndim != 3 or cue_memory.shape[:2] != cue_padding_mask.shape:
+            raise ValueError("Cue memory and padding mask must align as [batch, cues, d_model].")
+        if input_ids.size(0) != cue_memory.size(0) or memory.size(0) != input_ids.size(0):
+            raise ValueError("Caption, visual memory and cue memory batch sizes must match.")
 
         hidden = self.embedding(input_ids) * math.sqrt(self.d_model)
         hidden = self.pos_encoding(hidden)
@@ -87,12 +87,12 @@ class DualAttentionCaptionDecoder(nn.Module):
         target_padding_mask = None
         if attention_mask is not None:
             target_padding_mask = attention_mask == 0
-        fact_padding_mask = fact_padding_mask.bool()
-        active_indices = (~fact_padding_mask.all(dim=1)).nonzero(as_tuple=True)[0]
+        cue_padding_mask = cue_padding_mask.bool()
+        active_indices = (~cue_padding_mask.all(dim=1)).nonzero(as_tuple=True)[0]
 
         for layer in self.layers:
             hidden = layer(
-                hidden, memory, fact_memory, fact_padding_mask, active_indices, causal_mask,
+                hidden, memory, cue_memory, cue_padding_mask, active_indices, causal_mask,
                 tgt_key_padding_mask=target_padding_mask, memory_key_padding_mask=memory_key_padding_mask,
             )
         if return_last_step_only:

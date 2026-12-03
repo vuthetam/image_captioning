@@ -12,13 +12,15 @@ class Vocabulary:
         sos_token: str = "<sos>",
         eos_token: str = "<eos>",
         unk_token: str = "<unk>",
+        sep_token: str = "<sep>",
     ) -> None:
         self.freq_threshold = int(freq_threshold)
         self.pad_token = pad_token
         self.sos_token = sos_token
         self.eos_token = eos_token
         self.unk_token = unk_token
-        self.special_tokens = [pad_token, sos_token, eos_token, unk_token]
+        self.sep_token = sep_token
+        self.special_tokens = [pad_token, sos_token, eos_token, unk_token, sep_token]
         self.itos: list[str] = []
         self.stoi: dict[str, int] = {}
         self._build_special_tokens()
@@ -72,7 +74,7 @@ class Vocabulary:
         return self.stoi[self.unk_token]
 
     def sep_idx(self) -> int | None:
-        return self.stoi.get("<sep>")
+        return self.stoi.get(self.sep_token)
 
     def encode_from_tokens(
         self,
@@ -113,6 +115,7 @@ class Vocabulary:
             "sos_token": self.sos_token,
             "eos_token": self.eos_token,
             "unk_token": self.unk_token,
+            "sep_token": self.sep_token,
             "special_tokens": self.special_tokens,
             "itos": self.itos,
             "stoi": self.stoi,
@@ -126,6 +129,7 @@ class Vocabulary:
             sos_token=state.get("sos_token", "<sos>"),
             eos_token=state.get("eos_token", "<eos>"),
             unk_token=state.get("unk_token", "<unk>"),
+            sep_token=state.get("sep_token", "<sep>"),
         )
         vocab.special_tokens = list(state.get("special_tokens", vocab.special_tokens))
         vocab.itos = list(state["itos"])

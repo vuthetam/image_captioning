@@ -1,4 +1,4 @@
-"""Offline CIDEr selection and one-batch integration for fact captioning pipelines."""
+"""Offline CIDEr selection and one-batch integration for cue captioning pipelines."""
 
 import copy
 import importlib
@@ -18,7 +18,7 @@ from pycocoevalcap.cider.cider import Cider
 from src.shared.checkpoint import load_checkpoint
 from src.shared.checkpoint_selection import ValidationCider, load_epoch_weights, select_best_checkpoint
 from test_fact_fusion_dual_attention import vocabulary
-from test_fact_rag import TinyTokenizer, tiny_clip, write_context, close_loader_stores
+from test_semantic_cue_fusion import TinyTokenizer, tiny_clip, write_context, close_loader_stores
 
 
 class CheckpointSelectionTests(unittest.TestCase):
@@ -91,9 +91,9 @@ class CheckpointSelectionTests(unittest.TestCase):
 
     def test_one_batch_train_select_and_existing_generate(self):
         model_names = {
-            "fact_fusion": "FactRAGCaptioner",
-            "fact_fusion_prefix": "FactFusionPrefixCaptioner",
-            "fact_fusion_prefix_segment": "FactFusionPrefixSegmentCaptioner",
+            "semantic_cue_fusion": "SemanticCueFusionCaptioner",
+            "semantic_cue_fusion_prefix": "SemanticCueFusionPrefixCaptioner",
+            "semantic_cue_fusion_prefix_segment": "SemanticCueFusionPrefixSegmentCaptioner",
             "fact_fusion_token_bias": "FactFusionTokenBiasCaptioner",
         }
         for pipeline in model_names:
@@ -117,18 +117,18 @@ class CheckpointSelectionTests(unittest.TestCase):
                 pd.DataFrame({"imgid": [7, 8], "cocoid": [101, 202],
                               "all_raws": [["A red dog.", "A dog on grass."], ["A tree."]]}).to_parquet(grouped_path)
                 vocab = vocabulary()
-                if pipeline in {"fact_fusion_prefix", "fact_fusion_prefix_segment", "fact_fusion_token_bias"}:
+                if pipeline in {"semantic_cue_fusion_prefix", "semantic_cue_fusion_prefix_segment", "fact_fusion_token_bias"}:
                     vocab._add_token("<sep>")
                     vocab.special_tokens.append("<sep>")
                 vocab_path = vocab.save(root / "vocab.json")
                 common = dict(
                     SEED=42, BATCH_SIZE=2, NUM_WORKERS=0, DMODEL=16, NHEADS=2, NLAYERS=1,
-                    DROPOUT=0., MAX_LENGTH=6, FACT_FUSION_NLAYERS=1, FACT_TEXT_BATCH_SIZE=2,
+                    DROPOUT=0., MAX_LENGTH=6, CUE_FUSION_NLAYERS=1, CUE_TEXT_BATCH_SIZE=2,
                     VISUAL_ENCODER_MODEL="test/clip", TEXT_RAG_CAPTION_SORT_BY="itm", TOP_K_CAPTIONS=1,
                     VOCAB_PATH=vocab_path,
                 )
-                if pipeline in {"fact_fusion_prefix", "fact_fusion_prefix_segment"}:
-                    common["MAX_FACT_PREFIX_LENGTH"] = 12
+                if pipeline in {"semantic_cue_fusion_prefix", "semantic_cue_fusion_prefix_segment"}:
+                    common["MAX_CUE_PREFIX_LENGTH"] = 12
                 training = dict(common, NUM_EPOCHS=1, RUN_CHECKPOINT_DIR=root / "checkpoints",
                                 TRAIN_DF_PATH=split, TRAIN_I2T_PATH=context, TRAIN_VISUAL_FEATURES_PATH=features)
                 selection = {name: value for name, value in common.items() if hasattr(select, name)}
@@ -143,8 +143,8 @@ class CheckpointSelectionTests(unittest.TestCase):
                     cleanup.enter_context(patch.object(module, "Accelerator", return_value=self.accelerator))
                 text_model = tiny_clip()
                 initial_text = copy.deepcopy(text_model.state_dict())
-                cleanup.enter_context(patch("src.shared.facts.encoder.AutoTokenizer.from_pretrained", return_value=TinyTokenizer()))
-                cleanup.enter_context(patch("src.shared.facts.encoder.CLIPTextModelWithProjection.from_pretrained", return_value=text_model))
+                cleanup.enter_context(patch("src.shared.cues.encoder.AutoTokenizer.from_pretrained", return_value=TinyTokenizer()))
+                cleanup.enter_context(patch("src.shared.cues.encoder.CLIPTextModelWithProjection.from_pretrained", return_value=text_model))
                 cleanup.enter_context(patch("os._exit"))
                 cleanup.callback(close_loader_stores, self.accelerator)
                 with patch.object(train, "train_one_epoch", wraps=train.train_one_epoch) as train_epoch:
@@ -159,7 +159,7 @@ class CheckpointSelectionTests(unittest.TestCase):
                 self.assertNotIn("scheduler_state_dict", checkpoint)
                 self.assertNotIn("best_val_loss", checkpoint)
                 self.assertEqual(list(training["RUN_CHECKPOINT_DIR"].glob("last*")), [])
-                if pipeline == "fact_fusion_prefix_segment":
+                if pipeline == "semantic_cue_fusion_prefix_segment":
                     self.assertEqual(checkpoint["model_config"]["segment_initialization"], "zeros")
                     segments = checkpoint["model_state_dict"]["decoder.segment_embedding.weight"]
                     self.assertEqual(tuple(segments.shape), (2, 16))

@@ -1,4 +1,4 @@
-"""Caption decoder with a gate for each unique fact token in the vocabulary."""
+"""Caption decoder with a gate for each unique cue token in the vocabulary."""
 
 import math
 

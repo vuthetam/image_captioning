@@ -1,1 +1,1 @@
-"""Image-fact fusion with supplementary fact-token memory."""
+"""Image-cue fusion with supplementary cue-token memory."""

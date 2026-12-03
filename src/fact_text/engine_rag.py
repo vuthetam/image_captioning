@@ -5,21 +5,21 @@ from accelerate import Accelerator
 from torch import nn
 from tqdm.auto import tqdm
 
-from src.shared.facts.encoder import CachedCLIPFactEncoder
+from src.shared.cues.encoder import CachedCLIPCueEncoder
 from src.shared.utils import trainable_parameters
 
 
-def _step(model, batch, fact_encoder, pad_idx, device, include_cls_token=False):
-    visual_inputs, input_ids, attention_mask, facts, rag_input_ids, rag_attention_mask = batch
+def _step(model, batch, cue_encoder, pad_idx, device, include_cls_token=False):
+    visual_inputs, input_ids, attention_mask, cues, rag_input_ids, rag_attention_mask = batch
     visual_inputs = visual_inputs.to(device)
     input_ids = input_ids.to(device)
     attention_mask = attention_mask.to(device)
     rag_input_ids = rag_input_ids.to(device)
     rag_attention_mask = rag_attention_mask.to(device)
-    fact_features, fact_mask = fact_encoder.encode(facts)
+    cue_features, cue_mask = cue_encoder.encode(cues)
     logits = model(
         visual_inputs=visual_inputs, input_ids=input_ids, attention_mask=attention_mask,
-        fact_features=fact_features, fact_attention_mask=fact_mask,
+        cue_features=cue_features, cue_attention_mask=cue_mask,
         rag_input_ids=rag_input_ids, rag_attention_mask=rag_attention_mask,
         include_cls_token=include_cls_token,
     )
@@ -34,19 +34,19 @@ def _step(model, batch, fact_encoder, pad_idx, device, include_cls_token=False):
 
 def train_one_epoch(
     model: nn.Module, dataloader: Iterable, optimizer, pad_idx: int,
-    accelerator: Accelerator, fact_encoder: CachedCLIPFactEncoder,
+    accelerator: Accelerator, cue_encoder: CachedCLIPCueEncoder,
     max_grad_norm: float = 1.0, show_progress: bool = False, scheduler=None,
     include_cls_token: bool = False,
 ) -> float:
     model.train()
     total_loss, total_tokens = 0.0, 0
     iterator = tqdm(dataloader, disable=not (show_progress and accelerator.is_local_main_process),
-                    leave=False, desc="Training Fact Text RAG", miniters=5)
+                    leave=False, desc="Training Cue Text RAG", miniters=5)
     for batch in iterator:
         optimizer.zero_grad(set_to_none=True)
         with accelerator.autocast():
             loss_sum, num_tokens = _step(
-                model, batch, fact_encoder, pad_idx, accelerator.device, include_cls_token,
+                model, batch, cue_encoder, pad_idx, accelerator.device, include_cls_token,
             )
         global_tokens = accelerator.reduce(num_tokens.detach().clone(), reduction="sum")
         normalized_loss = loss_sum / global_tokens.clamp(min=1) * accelerator.num_processes
@@ -59,7 +59,7 @@ def train_one_epoch(
         total_tokens += global_tokens.item()
         iterator.set_postfix(
             loss=total_loss / max(total_tokens, 1),
-            cached_facts=len(fact_encoder.cache),
+            cached_cues=len(cue_encoder.cache),
             refresh=False,
         )
     return total_loss / max(total_tokens, 1)
@@ -68,17 +68,17 @@ def train_one_epoch(
 @torch.no_grad()
 def evaluate_one_epoch(
     model: nn.Module, dataloader: Iterable, pad_idx: int, accelerator: Accelerator,
-    fact_encoder: CachedCLIPFactEncoder, show_progress: bool = False,
+    cue_encoder: CachedCLIPCueEncoder, show_progress: bool = False,
     include_cls_token: bool = False,
 ) -> float:
     model.eval()
     total_loss, total_tokens = 0.0, 0
     iterator = tqdm(dataloader, disable=not (show_progress and accelerator.is_local_main_process),
-                    leave=False, desc="Evaluating Fact Text RAG", miniters=5)
+                    leave=False, desc="Evaluating Cue Text RAG", miniters=5)
     for batch in iterator:
         with accelerator.autocast():
             loss_sum, num_tokens = _step(
-                model, batch, fact_encoder, pad_idx, accelerator.device, include_cls_token,
+                model, batch, cue_encoder, pad_idx, accelerator.device, include_cls_token,
             )
         total_loss += accelerator.reduce(loss_sum.detach(), reduction="sum").item()
         total_tokens += accelerator.reduce(num_tokens.detach(), reduction="sum").item()

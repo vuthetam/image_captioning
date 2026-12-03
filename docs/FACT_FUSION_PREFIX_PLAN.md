@@ -6,7 +6,7 @@ Trạng thái: đã triển khai pipeline riêng; hướng dẫn chạy và ki�
 
 ## 1. Phạm vi
 
-- Tạo pipeline riêng `fact_fusion_prefix`, phát triển từ `fact_fusion` và train lại từ đầu.
+- Tạo pipeline riêng `semantic_cue_fusion_prefix`, phát triển từ `semantic_cue_fusion` và train lại từ đầu.
 - Giữ nguyên logic fusion, CLIP cache, loss normalization, optimizer, scheduler, seed và các cấu hình huấn luyện hiện có.
 - Dùng lại các thành phần shared phù hợp. Decoder và beam search cho prefix nằm trong pipeline mới, không sửa hành vi code cũ.
 - Không thêm adapter, dual cross-attention, gate hoặc logit bias.
@@ -16,8 +16,8 @@ Trạng thái: đã triển khai pipeline riêng; hướng dẫn chạy và ki�
 - Nhánh fusion giữ nguyên toàn bộ object/attribute/triplet facts, projector, fusion blocks và flag CLS của Fact Fusion.
 - Prefix chỉ lấy `attribute_texts` và `triplet_texts` từ đúng top-k captions được chọn cho fusion. Sort theo `TEXT_RAG_CAPTION_SORT_BY`, sau đó lấy `TOP_K_CAPTIONS`.
 - Trim/gộp whitespace, bỏ chuỗi rỗng, dedup chuỗi trong toàn bộ tập facts bổ sung và giữ thứ tự gặp đầu tiên.
-- Dùng `load_rag_fact_lookup(..., return_indices=True)` một lần; hợp các indices thuộc attributes/triplets và lấy theo thứ tự danh sách facts fusion đã dedup. Một fact thuộc nhiều loại chỉ xuất hiện một lần trong prefix.
-- Dùng `tokenize_fact()` hiện tại: lowercase, dấu `-` thành khoảng trắng, xoá dấu nháy đơn thẳng/cong, tách từ theo tokenizer. Không dùng CLIP tokenizer cho prefix.
+- Dùng `load_rag_cue_lookup(..., return_indices=True)` một lần; hợp các indices thuộc attributes/triplets và lấy theo thứ tự danh sách facts fusion đã dedup. Một fact thuộc nhiều loại chỉ xuất hiện một lần trong prefix.
+- Dùng `tokenize_cue()` hiện tại: lowercase, dấu `-` thành khoảng trắng, xoá dấu nháy đơn thẳng/cong, tách từ theo tokenizer. Không dùng CLIP tokenizer cho prefix.
 - Tra token IDs bằng vocabulary decoder; từ ngoài vocab dùng `<unk>` theo cơ chế hiện tại.
 - Thêm `<sep>` trực tiếp bằng token ID giữa các facts, không qua tokenizer. Không thêm separator sau fact cuối.
 
@@ -35,11 +35,11 @@ Nếu không có attributes/triplets hoặc không giữ lại được fact nà
 Thêm cấu hình riêng, không dùng chung budget của các pipeline text/fact token:
 
 ```python
-FACT_PREFIX_TOKENS_PER_CAPTION = int(os.getenv("FACT_PREFIX_TOKENS_PER_CAPTION", "30"))
-MAX_FACT_PREFIX_LENGTH = TOP_K_CAPTIONS * FACT_PREFIX_TOKENS_PER_CAPTION + 1
+CUE_PREFIX_TOKENS_PER_CAPTION = int(os.getenv("CUE_PREFIX_TOKENS_PER_CAPTION", "30"))
+MAX_CUE_PREFIX_LENGTH = TOP_K_CAPTIONS * CUE_PREFIX_TOKENS_PER_CAPTION + 1
 ```
 
-- `TOP_K_CAPTIONS * FACT_PREFIX_TOKENS_PER_CAPTION` (mặc định `TOP_K_CAPTIONS * 30`) là ngân sách chung sau dedup cho nội dung facts và `<sep>`, không phải giới hạn riêng từng caption.
+- `TOP_K_CAPTIONS * CUE_PREFIX_TOKENS_PER_CAPTION` (mặc định `TOP_K_CAPTIONS * 30`) là ngân sách chung sau dedup cho nội dung facts và `<sep>`, không phải giới hạn riêng từng caption.
 - `+1` dành cho `<sos>`. Không tính caption và `<eos>` vào ngân sách prefix.
 - Thêm lần lượt từng fact nguyên vẹn; fact tiếp theo làm vượt ngân sách thì dừng. Không cắt giữa fact, không tìm fact ngắn hơn ở phía sau để lấp chỗ trống.
 - Ví dụ top-k=4: prefix tối đa 121 token.
@@ -53,7 +53,7 @@ Tham khảo phép đo 5.000 ảnh validation, ITM sort: prefix top-k=4 dài nh�
 
 - Tạo bản vocabulary riêng từ vocab cũ; giữ nguyên toàn bộ token IDs và thêm đúng một special token `<sep>` ở cuối nếu chưa có.
 - Đăng ký `<sep>` trong `special_tokens` để decode có thể loại bỏ đúng cách. Không ghi đè vocab gốc.
-- Chạy script `script/fact_fusion_prefix/build_vocab.py` trước train. Train và generate chỉ nạp/kiểm tra vocab đã lưu, báo lỗi nếu file chưa có.
+- Chạy script `script/semantic_cue_fusion_prefix/build_vocab.py` trước train. Train và generate chỉ nạp/kiểm tra vocab đã lưu, báo lỗi nếu file chưa có.
 - Train và generate phải dùng cùng bản vocab mở rộng, cùng token IDs.
 - Khởi tạo embedding và vocabulary projection theo kích thước vocab mới; train lại từ đầu.
 - Prefix và caption dùng cùng một embedding của decoder. Không thêm text encoder riêng, không buộc weight tying giữa embedding và output projection.
@@ -72,7 +72,7 @@ Giữ kiến trúc Transformer Decoder của Fact Fusion, thay causal mask thôn
 - Cross-attention của cả prefix và caption tiếp tục đọc fused visual memory.
 - Giữ embedding scaling và positional encoding như decoder hiện tại, vị trí liên tục từ đầu prefix sang caption.
 - `MAX_LENGTH` giữ quy ước caption cũ: bao gồm `<sos>` và `<eos>` khi chuẩn bị target. `<sos>` ở cuối prefix đồng thời là đầu caption, chỉ xuất hiện một lần tại ranh giới.
-- Độ dài tối đa toàn chuỗi là `MAX_FACT_PREFIX_LENGTH + MAX_LENGTH - 1`. Cấp dung lượng positional encoding theo giới hạn này; teacher forcing dùng input đã bỏ token cuối.
+- Độ dài tối đa toàn chuỗi là `MAX_CUE_PREFIX_LENGTH + MAX_LENGTH - 1`. Cấp dung lượng positional encoding theo giới hạn này; teacher forcing dùng input đã bỏ token cuối.
 - Ví dụ prefix tối đa 121 và `MAX_LENGTH=40`: toàn chuỗi tối đa 160 token, input teacher forcing tối đa 159 token.
 
 ## 6. Teacher forcing và loss
@@ -112,7 +112,7 @@ Với độ dài prefix `P` tính cả `<sos>`, vị trí logit đầu tiên đ�
 
 ## 8. Tổ chức và kiểm tra
 
-- Mã nguồn trong `src/fact_fusion_prefix`; scripts `script/fact_fusion_prefix/train.py` và `generate_captions.py`.
+- Mã nguồn trong `src/semantic_cue_fusion_prefix`; scripts `script/semantic_cue_fusion_prefix/train.py` và `generate_captions.py`.
 - Vocab, checkpoint và kết quả dùng path/run riêng. Không resume checkpoint từ Fact Fusion hoặc các biến thể khác.
 - Kiểm tra lựa chọn facts, sort/top-k, dedup, ngân sách và separator.
 - Kiểm tra vocab giữ nguyên IDs cũ, thêm `<sep>` đúng một lần và train/generate dùng chung vocab.
@@ -129,10 +129,10 @@ Với độ dài prefix `P` tính cả `<sos>`, vị trí logit đầu tiên đ�
 
 - `dataset.py`: dùng lại loader Fact, tạo prefix, nối caption trước khi padding cuối batch.
 - `decoder.py`: kế thừa decoder shared, đổi mask theo ranh giới prefix của từng mẫu; giữ cross-attention/FFN chuẩn.
-- `model.py`: dùng nguyên `FactFusionEncoder`, cung cấp fused memory cho decoder mới.
+- `model.py`: dùng nguyên `SemanticCueFusionEncoder`, cung cấp fused memory cho decoder mới.
 - `engine_rag.py`: loss mask theo vị trí; chỉ đếm target caption thực tế, gồm EOS.
 - `beam_search.py`: ghép lại prefix thật và caption mỗi bước, chọn logits tại token thật cuối; giữ score/length penalty của beam cũ và chặn SEP.
-- `script/fact_fusion_prefix/build_vocab.py` chứa toàn bộ logic tạo/kiểm tra vocab mở rộng; không có module vocabulary riêng trong `src/fact_fusion_prefix`. `--vocab-path` chỉ vocab gốc (mặc định lấy `VOCAB_PATH`), `--output-path` là tham số bắt buộc chỉ file mới. Sau khi tạo, cập nhật `VOCAB_PATH` trong env sang file mới. Train/generate chỉ dùng `Vocabulary.load(VOCAB_PATH)` và kiểm tra có special token SEP.
+- `script/semantic_cue_fusion_prefix/build_vocab.py` chứa toàn bộ logic tạo/kiểm tra vocab mở rộng; không có module vocabulary riêng trong `src/semantic_cue_fusion_prefix`. `--vocab-path` chỉ vocab gốc (mặc định lấy `VOCAB_PATH`), `--output-path` là tham số bắt buộc chỉ file mới. Sau khi tạo, cập nhật `VOCAB_PATH` trong env sang file mới. Train/generate chỉ dùng `Vocabulary.load(VOCAB_PATH)` và kiểm tra có special token SEP.
 - Khi collate inference, prefix có thể được padding tạm để chứa trong tensor. Beam search bỏ các slot đó khi ghép caption, nên input decoder không có padding nằm giữa prefix và caption.
 
 Ví dụ `.env`:
@@ -142,13 +142,13 @@ RUN_MODE=fact_fusion_prefix_itm_42
 SEED=42
 TOP_K_CAPTIONS=4
 TEXT_RAG_CAPTION_SORT_BY=itm
-FACT_PREFIX_TOKENS_PER_CAPTION=30
+CUE_PREFIX_TOKENS_PER_CAPTION=30
 ```
 
 Các path context và feature dùng cấu hình hiện có. Tạo vocab từ file gốc rồi đổi `VOCAB_PATH` trong env sang file đầu ra trước train. Ví dụ:
 
 ```bash
-python script/fact_fusion_prefix/build_vocab.py --vocab-path artifacts/vocab_v3.json --output-path artifacts/vocab_prefix.json
+python script/semantic_cue_fusion_prefix/build_vocab.py --vocab-path artifacts/vocab_v3.json --output-path artifacts/vocab_prefix.json
 ```
 
 ```dotenv
@@ -158,9 +158,9 @@ VOCAB_PATH=artifacts/vocab_prefix.json
 Train từ đầu bằng RUN_MODE mới; giữ nguyên RUN_MODE và cấu hình khi generate hoặc resume.
 
 ```bash
-accelerate launch script/fact_fusion_prefix/train.py
-accelerate launch script/fact_fusion_prefix/generate_captions.py
+accelerate launch script/semantic_cue_fusion_prefix/train.py
+accelerate launch script/semantic_cue_fusion_prefix/generate_captions.py
 python script/shared/evaluate.py
 ```
 
-Kiểm tra nằm trong `tests/test_fact_fusion_prefix.py`, gồm prefix mask, loss alignment, budget/vocab, chọn facts CLIP/ITM, fusion tương đương, beam theo batch/từng ảnh, length penalty, backward, CUDA FP16 (nếu có) và train/val/generate/checkpoint một batch với `num_workers=0`.
+Kiểm tra nằm trong `tests/test_semantic_cue_fusion_prefix.py`, gồm prefix mask, loss alignment, budget/vocab, chọn facts CLIP/ITM, fusion tương đương, beam theo batch/từng ảnh, length penalty, backward, CUDA FP16 (nếu có) và train/val/generate/checkpoint một batch với `num_workers=0`.

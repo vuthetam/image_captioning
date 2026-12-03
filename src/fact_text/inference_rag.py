@@ -5,7 +5,7 @@ from accelerate import Accelerator
 from torch import nn
 from tqdm.auto import tqdm
 
-from src.shared.facts.encoder import CachedCLIPFactEncoder
+from src.shared.cues.encoder import CachedCLIPCueEncoder
 from src.shared.inference import beam_search
 from src.shared.vocabulary import Vocabulary
 
@@ -13,7 +13,7 @@ from src.shared.vocabulary import Vocabulary
 @torch.no_grad()
 def generate_captions(
     model: nn.Module, dataloader: Iterable, vocab: Vocabulary, beam_size: int,
-    max_length: int, accelerator: Accelerator, fact_encoder: CachedCLIPFactEncoder,
+    max_length: int, accelerator: Accelerator, cue_encoder: CachedCLIPCueEncoder,
     length_penalty: float = 1.0, show_progress: bool = False,
     include_cls_token: bool = False,
 ) -> dict[int, list[str]]:
@@ -21,16 +21,16 @@ def generate_captions(
     base_model = accelerator.unwrap_model(model)
     captions = {}
     iterator = tqdm(dataloader, disable=not (show_progress and accelerator.is_local_main_process),
-                    leave=False, desc="Generating Fact Text RAG")
-    for visual_inputs, facts, rag_input_ids, rag_attention_mask, image_ids in iterator:
+                    leave=False, desc="Generating Cue Text RAG")
+    for visual_inputs, cues, rag_input_ids, rag_attention_mask, image_ids in iterator:
         visual_inputs = visual_inputs.to(accelerator.device)
         image_ids = image_ids.to(accelerator.device)
         rag_input_ids = rag_input_ids.to(accelerator.device)
         rag_attention_mask = rag_attention_mask.to(accelerator.device)
-        fact_features, fact_mask = fact_encoder.encode(facts)
+        cue_features, cue_mask = cue_encoder.encode(cues)
         with accelerator.autocast():
             memory, memory_padding_mask = base_model.encode_memory(
-                visual_inputs, fact_features, fact_mask, rag_input_ids, rag_attention_mask,
+                visual_inputs, cue_features, cue_mask, rag_input_ids, rag_attention_mask,
                 include_cls_token=include_cls_token,
             )
             sequences = beam_search(

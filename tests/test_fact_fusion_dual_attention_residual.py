@@ -1,4 +1,4 @@
-"""Offline checks for fact selection, gated decoding and one-batch scripts."""
+"""Offline checks for cue selection, gated decoding and one-batch scripts."""
 
 import copy
 import importlib
@@ -20,18 +20,18 @@ import torch.distributed as dist
 import torch.multiprocessing as mp
 from torch import nn
 
-from src.fact_fusion.models import FactRAGCaptioner
+from src.semantic_cue_fusion.models import SemanticCueFusionCaptioner
 from src.fact_fusion_dual_attention_residual.dataset import (
-    RAGFeatureCaptionDataset, RAGFeatureDataset, collate_fact_batch,
+    RAGFeatureCaptionDataset, RAGFeatureDataset, collate_cue_batch,
 )
 from src.fact_fusion_dual_attention_residual.inference_rag import _DualAttentionBeamDecoder
 from src.fact_fusion_dual_attention_residual.model import FactFusionDualAttentionCaptioner
-from src.shared.facts.dataset import load_rag_fact_lookup
-from src.shared.facts.encoder import CachedCLIPFactEncoder
+from src.shared.cues.dataset import load_rag_cue_lookup
+from src.shared.cues.encoder import CachedCLIPCueEncoder
 from src.shared.inference import beam_search
 from src.shared.utils import setup_reproducibility
 from src.shared.vocabulary import Vocabulary
-from test_fact_rag import TinyTokenizer, close_loader_stores, tiny_clip, write_context
+from test_semantic_cue_fusion import TinyTokenizer, close_loader_stores, tiny_clip, write_context
 
 
 def vocabulary():
@@ -51,10 +51,10 @@ def model_inputs(device="cpu"):
         visual_inputs=torch.randn(2, 4, 6, device=device),
         input_ids=torch.tensor([[1, 4, 5, 2, 0], [1, 7, 6, 5, 2]], device=device),
         attention_mask=torch.tensor([[1, 1, 1, 1, 0], [1, 1, 1, 1, 1]], device=device),
-        fact_features=torch.randn(2, 3, 8, device=device),
-        fact_attention_mask=torch.tensor([[True, True, True], [True, False, False]], device=device),
-        attr_triplet_fact_indices=torch.tensor([[1, 2], [0, 0]], device=device),
-        attr_triplet_fact_mask=torch.tensor([[True, True], [False, False]], device=device),
+        cue_features=torch.randn(2, 3, 8, device=device),
+        cue_attention_mask=torch.tensor([[True, True, True], [True, False, False]], device=device),
+        attr_triplet_cue_indices=torch.tensor([[1, 2], [0, 0]], device=device),
+        attr_triplet_cue_mask=torch.tensor([[True, True], [False, False]], device=device),
     )
 
 
@@ -64,8 +64,8 @@ def encode_inputs(model, values):
 
 
 def copy_base_decoder(model):
-    base = FactRAGCaptioner(len(vocabulary()), 16, 2, 2, 0., 6, 0, 6, 8).eval()
-    for name in ["visual_projector", "fact_projector", "fusion"]:
+    base = SemanticCueFusionCaptioner(len(vocabulary()), 16, 2, 2, 0., 6, 0, 6, 8).eval()
+    for name in ["visual_projector", "cue_projector", "fusion"]:
         getattr(base, name).load_state_dict(getattr(model, name).state_dict())
     for name in ["embedding", "pos_encoding", "out_fc"]:
         getattr(base.decoder, name).load_state_dict(getattr(model.decoder, name).state_dict())
@@ -90,9 +90,9 @@ def distributed_worker(rank, rendezvous):
         values = model_inputs()
         # Reuse one tiny synthetic batch per rank; vary only branch availability.
         for phase in range(3):
-            batch = {**values, "attr_triplet_fact_mask": values["attr_triplet_fact_mask"].clone()}
+            batch = {**values, "attr_triplet_cue_mask": values["attr_triplet_cue_mask"].clone()}
             if (phase == 0 and rank == 0) or phase == 2:
-                batch["attr_triplet_fact_mask"].zero_()
+                batch["attr_triplet_cue_mask"].zero_()
             rank_batches = [None, None]
             dist.all_gather_object(rank_batches, batch)
             combined = {key: torch.cat([item[key] for item in rank_batches]) for key in batch}
@@ -124,7 +124,7 @@ def distributed_worker(rank, rendezvous):
 
 class DistributedTests(unittest.TestCase):
     @unittest.skipUnless(dist.is_available() and dist.is_gloo_available(), "Gloo is unavailable")
-    def test_two_cpu_ranks_with_different_empty_fact_branches(self):
+    def test_two_cpu_ranks_with_different_empty_cue_branches(self):
         with tempfile.TemporaryDirectory() as directory:
             rendezvous = (Path(directory) / "rendezvous").as_uri()
             mp.spawn(distributed_worker, args=(rendezvous,), nprocs=2, join=True)
@@ -145,15 +145,15 @@ class DirectFactTests(unittest.TestCase):
             ]
             write_context(context, rows)
             before = context.read_bytes()
-            fusion, indices = load_rag_fact_lookup(context, 2, "itm", return_indices=True)
+            fusion, indices = load_rag_cue_lookup(context, 2, "itm", return_indices=True)
             self.assertEqual(fusion[7], ["dog", "red dog", "dog on grass", "tree", "tree near dog"])
-            self.assertEqual(fusion, load_rag_fact_lookup(context, 2, "itm"))
+            self.assertEqual(fusion, load_rag_cue_lookup(context, 2, "itm"))
             self.assertEqual(indices, {
                 7: {"object_texts": [0, 1, 3], "attribute_texts": [1, 0], "triplet_texts": [2, 4]},
                 8: {"object_texts": [0], "attribute_texts": [], "triplet_texts": []},
             })
-            clip_fusion, clip_indices = load_rag_fact_lookup(context, 1, "clip", return_indices=True)
-            self.assertEqual(clip_fusion, load_rag_fact_lookup(context, 1, "clip"))
+            clip_fusion, clip_indices = load_rag_cue_lookup(context, 1, "clip", return_indices=True)
+            self.assertEqual(clip_fusion, load_rag_cue_lookup(context, 1, "clip"))
             self.assertEqual(clip_indices[7], {
                 "object_texts": [0], "attribute_texts": [], "triplet_texts": [],
             })
@@ -163,17 +163,17 @@ class DirectFactTests(unittest.TestCase):
                 handle["imgids"] = [7, 8]
                 handle["features"] = torch.randn(2, 4, 6).numpy()
             frame = pd.DataFrame({"imgid": [7, 8], "tokens": [["red", "dog"], ["tree"]]})
-            with patch("src.shared.facts.dataset.pq.read_table", wraps=pq.read_table) as read_table:
+            with patch("src.shared.cues.dataset.pq.read_table", wraps=pq.read_table) as read_table:
                 dataset = RAGFeatureCaptionDataset(frame, vocabulary(), features, context, 6, 2)
             self.assertEqual(read_table.call_count, 1)
             inference = RAGFeatureDataset(frame, features, context, 2)
             try:
-                batch = collate_fact_batch([dataset[0], dataset[1]])
+                batch = collate_cue_batch([dataset[0], dataset[1]])
                 self.assertEqual(len(batch), 6)
                 self.assertEqual(batch[3], [fusion[7], fusion[8]])
                 self.assertEqual(batch[4][0].tolist(), [0, 1, 2, 4])
                 self.assertFalse(batch[5][1].any())
-                empty_batch = collate_fact_batch([inference[1]])
+                empty_batch = collate_cue_batch([inference[1]])
                 self.assertEqual(len(empty_batch), 5)
                 self.assertEqual(tuple(empty_batch[2].shape), (1, 1))
                 self.assertFalse(empty_batch[3].any())
@@ -190,66 +190,66 @@ class DualAttentionTests(unittest.TestCase):
     def test_fusion_unchanged_adapter_uses_raw_vectors_once_and_cls_flag(self):
         model, values = make_model().eval(), model_inputs()
         base = copy_base_decoder(model)
-        with patch.object(model.fact_adapter, "forward", wraps=model.fact_adapter.forward) as adapter:
-            memory, facts, padding = encode_inputs(model, values)
+        with patch.object(model.cue_adapter, "forward", wraps=model.cue_adapter.forward) as adapter:
+            memory, cues, padding = encode_inputs(model, values)
         self.assertEqual(adapter.call_count, 1)
         expected_memory, _, _ = base.encode_fusion(
-            values["visual_inputs"], values["fact_features"], values["fact_attention_mask"],
+            values["visual_inputs"], values["cue_features"], values["cue_attention_mask"],
         )
         torch.testing.assert_close(memory, expected_memory, rtol=0, atol=0)
-        expected_raw = torch.stack([values["fact_features"][0, [1, 2]], values["fact_features"][1, [0, 0]]])
+        expected_raw = torch.stack([values["cue_features"][0, [1, 2]], values["cue_features"][1, [0, 0]]])
         torch.testing.assert_close(adapter.call_args.args[0], expected_raw)
-        torch.testing.assert_close(facts[0], model.fact_adapter(values["fact_features"][0, [1, 2]]))
-        self.assertEqual(tuple(facts.shape), (2, 2, 16))
+        torch.testing.assert_close(cues[0], model.cue_adapter(values["cue_features"][0, [1, 2]]))
+        self.assertEqual(tuple(cues.shape), (2, 2, 16))
         self.assertEqual(padding.tolist(), [[False, False], [True, True]])
-        self.assertEqual(facts[1].count_nonzero().item(), 0)
+        self.assertEqual(cues[1].count_nonzero().item(), 0)
         direct_grad = torch.autograd.grad(
-            facts[0, :, 0].sum(), model.fact_projector[0].weight, retain_graph=True, allow_unused=True,
+            cues[0, :, 0].sum(), model.cue_projector[0].weight, retain_graph=True, allow_unused=True,
         )[0]
-        fusion_grad = torch.autograd.grad(memory[:, :, 0].sum(), model.fact_projector[0].weight)[0]
+        fusion_grad = torch.autograd.grad(memory[:, :, 0].sum(), model.cue_projector[0].weight)[0]
         self.assertIsNone(direct_grad)
         self.assertGreater(fusion_grad.abs().sum().item(), 0)
         cls_values = {**values, "include_cls_token": True}
         self.assertEqual(encode_inputs(model, cls_values)[0].size(1), memory.size(1) + 1)
-        invalid = {**values, "attr_triplet_fact_indices": torch.tensor([[1, 2], [2, 0]]),
-                   "attr_triplet_fact_mask": torch.tensor([[True, True], [True, False]])}
+        invalid = {**values, "attr_triplet_cue_indices": torch.tensor([[1, 2], [2, 0]]),
+                   "attr_triplet_cue_mask": torch.tensor([[True, True], [True, False]])}
         with self.assertRaisesRegex(ValueError, "fusion padding"):
             encode_inputs(model, invalid)
-        with self.assertRaisesRegex(ValueError, "at least one valid fact"):
-            encode_inputs(model, {**values, "fact_attention_mask": torch.zeros_like(values["fact_attention_mask"])})
+        with self.assertRaisesRegex(ValueError, "at least one valid cue"):
+            encode_inputs(model, {**values, "cue_attention_mask": torch.zeros_like(values["cue_attention_mask"])})
 
     def test_gate_norms_parallel_queries_raw_mix_and_independent_layers(self):
         model, values = make_model().eval(), model_inputs()
         layer, other = model.decoder.layers
         self.assertIsNot(layer.gate_mlp[0].weight, other.gate_mlp[0].weight)
         self.assertIsNot(layer.gate_img_norm.weight, other.gate_img_norm.weight)
-        self.assertIsNot(layer.fact_attention.in_proj_weight, layer.multihead_attn.in_proj_weight)
+        self.assertIsNot(layer.cue_attention.in_proj_weight, layer.multihead_attn.in_proj_weight)
         captured = {}
         with ExitStack() as stack:
-            for name in ["multihead_attn", "fact_attention", "gate_img_norm", "gate_fact_norm", "gate_mlp", "norm2"]:
+            for name in ["multihead_attn", "cue_attention", "gate_img_norm", "gate_cue_norm", "gate_mlp", "norm2"]:
                 def capture(module, args, output, name=name):
                     captured[name] = (args, output)
                 stack.enter_context(getattr(layer, name).register_forward_hook(capture))
             model(**values)
         image_context = captured["multihead_attn"][1][0]
-        fact_context = captured["fact_attention"][1][0]
+        cue_context = captured["cue_attention"][1][0]
         hidden = captured["multihead_attn"][0][0]
-        torch.testing.assert_close(captured["fact_attention"][0][0], hidden[:1])
+        torch.testing.assert_close(captured["cue_attention"][0][0], hidden[:1])
         gate_inputs, gate = captured["gate_mlp"][0][0], captured["gate_mlp"][1]
         self.assertEqual(tuple(gate.shape), (1, 4, 1))
         torch.testing.assert_close(gate, torch.full_like(gate, .1))
         torch.testing.assert_close(gate_inputs[..., :16], hidden[:1])
         torch.testing.assert_close(gate_inputs[..., 16:32], layer.gate_img_norm(image_context[:1]))
-        torch.testing.assert_close(gate_inputs[..., 32:], layer.gate_fact_norm(fact_context))
+        torch.testing.assert_close(gate_inputs[..., 32:], layer.gate_cue_norm(cue_context))
         expected = hidden + image_context
-        expected[0] = hidden[0] + image_context[0] + .1 * fact_context[0]
+        expected[0] = hidden[0] + image_context[0] + .1 * cue_context[0]
         torch.testing.assert_close(captured["norm2"][0][0], expected)
 
-    def test_zero_gate_and_no_fact_rows_match_original_decoder(self):
+    def test_zero_gate_and_no_cue_rows_match_original_decoder(self):
         model, values = make_model().eval(), model_inputs()
         base = copy_base_decoder(model)
         base_values = {k: v for k, v in values.items() if k not in {
-            "attr_triplet_fact_indices", "attr_triplet_fact_mask",
+            "attr_triplet_cue_indices", "attr_triplet_cue_mask",
         }}
         original = base(**base_values)
         actual = model(**values)
@@ -258,47 +258,47 @@ class DualAttentionTests(unittest.TestCase):
             for layer in model.decoder.layers:
                 stack.enter_context(layer.gate_mlp.register_forward_hook(lambda module, args, output: torch.zeros_like(output)))
             torch.testing.assert_close(model(**values), original, atol=1e-6, rtol=1e-5)
-        values["attr_triplet_fact_mask"].zero_()
-        with patch.object(model.fact_adapter, "forward", wraps=model.fact_adapter.forward) as adapter:
+        values["attr_triplet_cue_mask"].zero_()
+        with patch.object(model.cue_adapter, "forward", wraps=model.cue_adapter.forward) as adapter:
             torch.testing.assert_close(model(**values), original, atol=1e-6, rtol=1e-5)
         self.assertEqual(adapter.call_count, 0)
         model.train()
         model(**values).sum().backward()
-        self.assertIsNone(model.fact_adapter.ffn[0].weight.grad)
-        self.assertIsNone(model.decoder.layers[0].fact_attention.in_proj_weight.grad)
+        self.assertIsNone(model.cue_adapter.ffn[0].weight.grad)
+        self.assertIsNone(model.decoder.layers[0].cue_attention.in_proj_weight.grad)
         self.assertIsNotNone(model.decoder.layers[0].self_attn.in_proj_weight.grad)
 
     def test_padding_permutation_and_masked_index_do_not_change_output(self):
         model, values = make_model().eval(), model_inputs()
         expected = model(**values)
         altered = copy.deepcopy(values)
-        altered["fact_features"][1, 1:] = 1000
-        altered["attr_triplet_fact_indices"][1] = -999
+        altered["cue_features"][1, 1:] = 1000
+        altered["attr_triplet_cue_indices"][1] = -999
         torch.testing.assert_close(model(**altered), expected)
         altered = copy.deepcopy(values)
-        altered["attr_triplet_fact_indices"][0] = torch.tensor([2, 1])
+        altered["attr_triplet_cue_indices"][0] = torch.tensor([2, 1])
         torch.testing.assert_close(model(**altered), expected, atol=1e-6, rtol=1e-5)
-        memory, facts, padding = encode_inputs(model, values)
+        memory, cues, padding = encode_inputs(model, values)
         prefix = values["input_ids"][:, :-1]
-        original = model.decoder(prefix, memory, facts, padding)
-        extra_facts = torch.cat([facts, torch.randn(2, 3, 16) * 1000], dim=1)
+        original = model.decoder(prefix, memory, cues, padding)
+        extra_cues = torch.cat([cues, torch.randn(2, 3, 16) * 1000], dim=1)
         extra_mask = torch.cat([padding, torch.ones(2, 3, dtype=torch.bool)], dim=1)
-        torch.testing.assert_close(model.decoder(prefix, memory, extra_facts, extra_mask), original)
+        torch.testing.assert_close(model.decoder(prefix, memory, extra_cues, extra_mask), original)
 
     def test_causal_mask_and_last_step_only_with_dynamic_gate(self):
         model, values = make_model().eval(), model_inputs()
         with torch.no_grad():
             for layer in model.decoder.layers:
                 layer.gate_mlp[2].weight.normal_(0, .2)
-        memory, facts, padding = encode_inputs(model, values)
+        memory, cues, padding = encode_inputs(model, values)
         prefix = values["input_ids"][:, :-1]
         altered = prefix.clone()
         altered[:, 2:] = torch.tensor([[8, 9], [4, 10]])
-        original = model.decoder(prefix, memory, facts, padding)
-        changed = model.decoder(altered, memory, facts, padding)
+        original = model.decoder(prefix, memory, cues, padding)
+        changed = model.decoder(altered, memory, cues, padding)
         torch.testing.assert_close(original[:, :2], changed[:, :2], atol=1e-6, rtol=1e-5)
         self.assertGreater((original[:, 2:] - changed[:, 2:]).abs().sum().item(), 0)
-        last = model.decoder(prefix, memory, facts, padding, return_last_step_only=True)
+        last = model.decoder(prefix, memory, cues, padding, return_last_step_only=True)
         torch.testing.assert_close(last, original[:, -1:])
 
     def test_gate_and_adapter_gradients_after_two_updates_on_one_batch(self):
@@ -313,12 +313,12 @@ class DualAttentionTests(unittest.TestCase):
             self.assertTrue(all(p.grad is not None and torch.isfinite(p.grad).all() for p in model.parameters()))
             for layer in model.decoder.layers:
                 self.assertGreater(layer.gate_mlp[2].weight.grad.abs().sum().item(), 0)
-                for p in [layer.gate_mlp[0].weight, layer.gate_img_norm.weight, layer.gate_fact_norm.weight]:
+                for p in [layer.gate_mlp[0].weight, layer.gate_img_norm.weight, layer.gate_cue_norm.weight]:
                     if update == 0:
                         self.assertEqual(p.grad.count_nonzero().item(), 0)
                     else:
                         self.assertGreater(p.grad.abs().sum().item(), 0)
-            self.assertGreater(model.fact_adapter.ffn[0].weight.grad.abs().sum().item(), 0)
+            self.assertGreater(model.cue_adapter.ffn[0].weight.grad.abs().sum().item(), 0)
             optimizer.step()
         with self.assertRaisesRegex(ValueError, "strictly between"):
             make_model(initial_gate=0.)
@@ -326,14 +326,14 @@ class DualAttentionTests(unittest.TestCase):
 
     def test_beam_routing_matches_per_image_and_adapter_is_not_recomputed(self):
         model, values = make_model().eval(), model_inputs()
-        with torch.no_grad(), patch.object(model.fact_adapter, "forward", wraps=model.fact_adapter.forward) as adapter:
-            memory, facts, padding = encode_inputs(model, values)
-            wrapper = _DualAttentionBeamDecoder(model.decoder, facts, padding, 3)
-            self.assertEqual(tuple(wrapper.fact_memory.shape), (6, 2, 16))
+        with torch.no_grad(), patch.object(model.cue_adapter, "forward", wraps=model.cue_adapter.forward) as adapter:
+            memory, cues, padding = encode_inputs(model, values)
+            wrapper = _DualAttentionBeamDecoder(model.decoder, cues, padding, 3)
+            self.assertEqual(tuple(wrapper.cue_memory.shape), (6, 2, 16))
             batched = beam_search(wrapper, memory, vocabulary(), 3, 6)
             individual = []
             for index in range(2):
-                wrapper = _DualAttentionBeamDecoder(model.decoder, facts[index:index+1], padding[index:index+1], 3)
+                wrapper = _DualAttentionBeamDecoder(model.decoder, cues[index:index+1], padding[index:index+1], 3)
                 individual.append(beam_search(wrapper, memory[index:index+1], vocabulary(), 3, 6))
             torch.testing.assert_close(batched, torch.cat(individual))
         self.assertEqual(adapter.call_count, 1)
@@ -349,8 +349,8 @@ class DualAttentionTests(unittest.TestCase):
         self.assertTrue(all(p.grad is not None and torch.isfinite(p.grad).all() for p in model.parameters()))
         with torch.no_grad(), torch.autocast("cuda", dtype=torch.float16):
             model.eval()
-            memory, facts, padding = encode_inputs(model, values)
-            wrapper = _DualAttentionBeamDecoder(model.decoder, facts, padding, 2)
+            memory, cues, padding = encode_inputs(model, values)
+            wrapper = _DualAttentionBeamDecoder(model.decoder, cues, padding, 2)
             self.assertEqual(tuple(beam_search(wrapper, memory, vocabulary(), 2, 6).shape), (2, 6))
 
 
@@ -376,7 +376,7 @@ class DualAttentionScriptTests(unittest.TestCase):
             pd.DataFrame({"imgid": [7, 8], "cocoid": [101, 202]}).to_parquet(test_split, index=False)
             common = dict(
                 SEED=42, BATCH_SIZE=2, NUM_WORKERS=0, DMODEL=16, NHEADS=2, NLAYERS=2,
-                DROPOUT=0., MAX_LENGTH=6, FACT_FUSION_NLAYERS=1, FACT_TEXT_BATCH_SIZE=2,
+                DROPOUT=0., MAX_LENGTH=6, CUE_FUSION_NLAYERS=1, CUE_TEXT_BATCH_SIZE=2,
                 VISUAL_ENCODER_MODEL="test/clip", TEXT_RAG_CAPTION_SORT_BY="itm", TOP_K_CAPTIONS=1,
                 VOCAB_PATH=vocabulary().save(root / "vocab.json"), BEST_CHECKPOINT_PATH=root / "best.pth",
                 RUN_MODE="fact_fusion_dual_attention_residual_test",
@@ -391,7 +391,7 @@ class DualAttentionScriptTests(unittest.TestCase):
             initial_text = copy.deepcopy(text_model.state_dict())
 
             def make_encoder(*args):
-                encoder = CachedCLIPFactEncoder(*args)
+                encoder = CachedCLIPCueEncoder(*args)
                 encoders.append(encoder)
                 return encoder
 
@@ -399,19 +399,19 @@ class DualAttentionScriptTests(unittest.TestCase):
             cleanup.enter_context(patch.multiple(generate, **generation))
             cleanup.enter_context(patch.object(train, "Accelerator", return_value=accelerator))
             cleanup.enter_context(patch.object(generate, "Accelerator", return_value=accelerator))
-            cleanup.enter_context(patch("src.shared.facts.encoder.AutoTokenizer.from_pretrained", return_value=tokenizer))
-            cleanup.enter_context(patch("src.shared.facts.encoder.CLIPTextModelWithProjection.from_pretrained", return_value=text_model))
-            cleanup.enter_context(patch.object(train, "CachedCLIPFactEncoder", side_effect=make_encoder))
-            cleanup.enter_context(patch.object(generate, "CachedCLIPFactEncoder", side_effect=make_encoder))
+            cleanup.enter_context(patch("src.shared.cues.encoder.AutoTokenizer.from_pretrained", return_value=tokenizer))
+            cleanup.enter_context(patch("src.shared.cues.encoder.CLIPTextModelWithProjection.from_pretrained", return_value=text_model))
+            cleanup.enter_context(patch.object(train, "CachedCLIPCueEncoder", side_effect=make_encoder))
+            cleanup.enter_context(patch.object(generate, "CachedCLIPCueEncoder", side_effect=make_encoder))
             cleanup.enter_context(patch("os._exit"))
             cleanup.callback(close_loader_stores, accelerator)
             train.main()
             checkpoint = torch.load(common["BEST_CHECKPOINT_PATH"], weights_only=True)
             self.assertEqual(checkpoint["global_step"], 1)
             state = checkpoint["model_state_dict"]
-            self.assertIn("fact_adapter.ffn.0.weight", state)
-            self.assertIn("decoder.layers.1.gate_fact_norm.weight", state)
-            self.assertIn("decoder.layers.0.fact_attention.in_proj_weight", state)
+            self.assertIn("cue_adapter.ffn.0.weight", state)
+            self.assertIn("decoder.layers.1.gate_cue_norm.weight", state)
+            self.assertIn("decoder.layers.0.cue_attention.in_proj_weight", state)
             self.assertEqual(len(encoders[0].cache), 4)
             self.assertEqual(len(tokenizer.calls), 2)
             with patch("src.fact_fusion_dual_attention_residual.inference_rag.beam_search", wraps=beam_search) as search:

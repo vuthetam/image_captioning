@@ -16,16 +16,16 @@ import pandas as pd
 import torch
 from torch import nn
 
-from src.fact_fusion.models import FactRAGCaptioner
+from src.semantic_cue_fusion.models import SemanticCueFusionCaptioner
 from src.fact_fusion_token_bias.inference_rag import _TokenBiasBeamDecoder
 from src.fact_fusion_token_bias.model import FactFusionTokenBiasCaptioner
 from src.fact_fusion_token_bias.tokenizer import encode_candidate_token_ids
 from src.shared.decoder import TransformerCaptionDecoder
-from src.shared.facts.encoder import CachedCLIPFactEncoder
+from src.shared.cues.encoder import CachedCLIPCueEncoder
 from src.shared.inference import beam_search
 from src.shared.utils import setup_reproducibility
 from src.shared.vocabulary import Vocabulary
-from test_fact_rag import TinyTokenizer, close_loader_stores, tiny_clip, write_context
+from test_semantic_cue_fusion import TinyTokenizer, close_loader_stores, tiny_clip, write_context
 
 
 def vocabulary():
@@ -37,15 +37,15 @@ def vocabulary():
 def make_model(initial_alpha=0.1):
     return FactFusionTokenBiasCaptioner(
         vocab_size=len(vocabulary()), d_model=16, nheads=2, nlayers=1, dropout=0.,
-        max_length=6, pad_idx=0, visual_feature_dim=6, fact_feature_dim=8,
+        max_length=6, pad_idx=0, visual_feature_dim=6, cue_feature_dim=8,
         initial_alpha=initial_alpha,
     )
 
 
 def model_inputs(device="cpu"):
     vocab = vocabulary()
-    facts = [["dog", "red dog", "dog on grass"], ["tree"]]
-    candidate_ids, candidate_mask = encode_candidate_token_ids(facts, vocab, device)
+    cues = [["dog", "red dog", "dog on grass"], ["tree"]]
+    candidate_ids, candidate_mask = encode_candidate_token_ids(cues, vocab, device)
     input_ids = torch.tensor([
         [vocab.sos_idx(), vocab.stoi["red"], vocab.stoi["dog"], vocab.eos_idx(), 0],
         [vocab.sos_idx(), vocab.stoi["tree"], vocab.eos_idx(), 0, 0],
@@ -53,8 +53,8 @@ def model_inputs(device="cpu"):
     return dict(
         visual_inputs=torch.randn(2, 4, 6, device=device),
         input_ids=input_ids, attention_mask=input_ids.ne(0),
-        fact_features=torch.randn(2, 3, 8, device=device),
-        fact_attention_mask=torch.tensor([[True, True, True], [True, False, False]], device=device),
+        cue_features=torch.randn(2, 3, 8, device=device),
+        cue_attention_mask=torch.tensor([[True, True, True], [True, False, False]], device=device),
         candidate_token_ids=candidate_ids, candidate_token_mask=candidate_mask,
     )
 
@@ -62,9 +62,9 @@ def model_inputs(device="cpu"):
 class TokenBiasTests(unittest.TestCase):
     def test_candidates_deduplicate_globally_and_filter_specials_oov(self):
         vocab = vocabulary()
-        facts = [["Dog dog", "red dog", "dog on grass", "A man's blue-green shirt, man’s!",
+        cues = [["Dog dog", "red dog", "dog on grass", "A man's blue-green shirt, man’s!",
                   "<sos> <eos> <pad> <unk> unknownword"], ["unknownword"]]
-        ids, mask = encode_candidate_token_ids(facts, vocab, "cpu")
+        ids, mask = encode_candidate_token_ids(cues, vocab, "cpu")
         expected = ["dog", "red", "on", "grass", "a", "mans", "blue", "green", "shirt"]
         self.assertEqual(vocab.decode(ids[0][mask[0]].tolist()), expected)
         self.assertEqual(ids[0][mask[0]].unique().numel(), len(expected))
@@ -111,18 +111,18 @@ class TokenBiasTests(unittest.TestCase):
         torch.testing.assert_close(decoder.compute_bias(hidden, altered_ids, mask), expected)
         self.assertEqual(expected[:, :, vocab.stoi["horse"]].count_nonzero().item(), 0)
 
-    def test_fusion_zero_alpha_and_teacher_forcing_match_fact_rag(self):
+    def test_fusion_zero_alpha_and_teacher_forcing_match_cue_rag(self):
         setup_reproducibility(42)
         model, values = make_model().eval(), model_inputs()
-        base = FactRAGCaptioner(len(vocabulary()), 16, 2, 1, 0., 6, 0, 6, 8).eval()
+        base = SemanticCueFusionCaptioner(len(vocabulary()), 16, 2, 1, 0., 6, 0, 6, 8).eval()
         base.load_state_dict({name: value for name, value in model.state_dict().items()
                               if name in base.state_dict()})
         base_values = {name: value for name, value in values.items() if not name.startswith("candidate_")}
         with torch.no_grad():
-            memory = model.encode_memory(values["visual_inputs"], values["fact_features"], values["fact_attention_mask"])
-            original = base.encode_memory(values["visual_inputs"], values["fact_features"], values["fact_attention_mask"])
+            memory = model.encode_memory(values["visual_inputs"], values["cue_features"], values["cue_attention_mask"])
+            original = base.encode_memory(values["visual_inputs"], values["cue_features"], values["cue_attention_mask"])
             torch.testing.assert_close(memory, original, rtol=0, atol=0)
-            with_cls = model.encode_memory(values["visual_inputs"], values["fact_features"], values["fact_attention_mask"], True)
+            with_cls = model.encode_memory(values["visual_inputs"], values["cue_features"], values["cue_attention_mask"], True)
             self.assertEqual(with_cls.size(1), memory.size(1) + 1)
             model.decoder.raw_alpha.fill_(-1000)
             torch.testing.assert_close(model(**values), base(**base_values), rtol=0, atol=0)
@@ -137,13 +137,13 @@ class TokenBiasTests(unittest.TestCase):
                             for parameter in model.parameters()))
         self.assertGreater(model.decoder.raw_alpha.grad.abs().item(), 0)
         self.assertGreater(model.decoder.token_gate_mlp[0].weight.grad.abs().sum().item(), 0)
-        self.assertGreater(model.fact_projector[0].weight.grad.abs().sum().item(), 0)
+        self.assertGreater(model.cue_projector[0].weight.grad.abs().sum().item(), 0)
 
     def test_all_oov_uses_base_logits_and_keeps_gate_in_autograd(self):
         model, values = make_model().eval(), model_inputs()
         values["candidate_token_mask"].zero_()
         with torch.no_grad():
-            memory = model.encode_memory(values["visual_inputs"], values["fact_features"], values["fact_attention_mask"])
+            memory = model.encode_memory(values["visual_inputs"], values["cue_features"], values["cue_attention_mask"])
             expected = TransformerCaptionDecoder.forward(
                 model.decoder, values["input_ids"][:, :-1], memory, values["attention_mask"][:, :-1],
             )
@@ -200,7 +200,7 @@ class TokenBiasTests(unittest.TestCase):
                             for parameter in model.parameters()))
         with torch.no_grad(), torch.autocast("cuda", dtype=torch.float16):
             model.eval()
-            memory = model.encode_memory(values["visual_inputs"], values["fact_features"], values["fact_attention_mask"])
+            memory = model.encode_memory(values["visual_inputs"], values["cue_features"], values["cue_attention_mask"])
             adapter = _TokenBiasBeamDecoder(model.decoder, values["candidate_token_ids"], values["candidate_token_mask"], 2)
             sequences = beam_search(adapter, memory, vocabulary(), 2, 6)
         self.assertEqual(tuple(sequences.shape), (2, 6))
@@ -230,7 +230,7 @@ class TokenBiasScriptTests(unittest.TestCase):
             pd.DataFrame({"imgid": [7, 8], "cocoid": [101, 202]}).to_parquet(test_split, index=False)
             common = dict(
                 SEED=42, BATCH_SIZE=2, NUM_WORKERS=0, DMODEL=16, NHEADS=2, NLAYERS=1,
-                DROPOUT=0., MAX_LENGTH=6, FACT_FUSION_NLAYERS=1, FACT_TEXT_BATCH_SIZE=2,
+                DROPOUT=0., MAX_LENGTH=6, CUE_FUSION_NLAYERS=1, CUE_TEXT_BATCH_SIZE=2,
                 VISUAL_ENCODER_MODEL="test/clip", TEXT_RAG_CAPTION_SORT_BY="itm", TOP_K_CAPTIONS=1,
                 VOCAB_PATH=vocabulary().save(root / "vocab.json"), BEST_CHECKPOINT_PATH=root / "best.pth",
                 RUN_MODE="fact_fusion_token_bias_test",
@@ -245,7 +245,7 @@ class TokenBiasScriptTests(unittest.TestCase):
             initial_text = copy.deepcopy(text_model.state_dict())
 
             def make_encoder(*args):
-                encoder = CachedCLIPFactEncoder(*args)
+                encoder = CachedCLIPCueEncoder(*args)
                 encoders.append(encoder)
                 return encoder
 
@@ -253,10 +253,10 @@ class TokenBiasScriptTests(unittest.TestCase):
             cleanup.enter_context(patch.multiple(generate, **generation))
             cleanup.enter_context(patch.object(train, "Accelerator", return_value=accelerator))
             cleanup.enter_context(patch.object(generate, "Accelerator", return_value=accelerator))
-            cleanup.enter_context(patch("src.shared.facts.encoder.AutoTokenizer.from_pretrained", return_value=tokenizer))
-            cleanup.enter_context(patch("src.shared.facts.encoder.CLIPTextModelWithProjection.from_pretrained", return_value=text_model))
-            cleanup.enter_context(patch.object(train, "CachedCLIPFactEncoder", side_effect=make_encoder))
-            cleanup.enter_context(patch.object(generate, "CachedCLIPFactEncoder", side_effect=make_encoder))
+            cleanup.enter_context(patch("src.shared.cues.encoder.AutoTokenizer.from_pretrained", return_value=tokenizer))
+            cleanup.enter_context(patch("src.shared.cues.encoder.CLIPTextModelWithProjection.from_pretrained", return_value=text_model))
+            cleanup.enter_context(patch.object(train, "CachedCLIPCueEncoder", side_effect=make_encoder))
+            cleanup.enter_context(patch.object(generate, "CachedCLIPCueEncoder", side_effect=make_encoder))
             cleanup.enter_context(patch("os._exit"))
             cleanup.callback(close_loader_stores, accelerator)
             train.main()

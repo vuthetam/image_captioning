@@ -1,4 +1,4 @@
-"""Offline validation-CIDEr selection shared by the fact captioning pipelines."""
+"""Offline validation-CIDEr selection shared by the cue captioning pipelines."""
 
 import json
 import math

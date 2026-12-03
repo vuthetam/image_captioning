@@ -1,4 +1,4 @@
-"""Use shared beam search with image-aligned facts for logit bias."""
+"""Use shared beam search with image-aligned cues for logit bias."""
 
 from typing import Iterable
 
@@ -7,30 +7,30 @@ from accelerate import Accelerator
 from torch import nn
 from tqdm.auto import tqdm
 
-from src.fact_fusion_fact_bias.tokenizer import encode_fact_token_ids
-from src.shared.facts.encoder import CachedCLIPFactEncoder
+from src.fact_fusion_fact_bias.tokenizer import encode_cue_token_ids
+from src.shared.cues.encoder import CachedCLIPCueEncoder
 from src.shared.inference import beam_search
 from src.shared.vocabulary import Vocabulary
 
 
 class _FactBiasBeamDecoder(nn.Module):
-    """Bind static facts to each image's beams without changing shared search."""
+    """Bind static cues to each image's beams without changing shared search."""
 
-    def __init__(self, decoder, fact_memory, fact_padding_mask, fact_token_ids, fact_token_mask, beam_size):
+    def __init__(self, decoder, cue_memory, cue_padding_mask, cue_token_ids, cue_token_mask, beam_size):
         super().__init__()
         self.decoder = decoder
-        self.fact_memory = fact_memory.repeat_interleave(beam_size, dim=0)
-        self.fact_padding_mask = fact_padding_mask.repeat_interleave(beam_size, dim=0)
-        self.fact_token_ids = fact_token_ids.repeat_interleave(beam_size, dim=0)
-        self.fact_token_mask = fact_token_mask.repeat_interleave(beam_size, dim=0)
+        self.cue_memory = cue_memory.repeat_interleave(beam_size, dim=0)
+        self.cue_padding_mask = cue_padding_mask.repeat_interleave(beam_size, dim=0)
+        self.cue_token_ids = cue_token_ids.repeat_interleave(beam_size, dim=0)
+        self.cue_token_mask = cue_token_mask.repeat_interleave(beam_size, dim=0)
 
     def forward(self, input_ids, memory, memory_key_padding_mask=None):
-        # Shared search only reorders beams within each image. Static facts
+        # Shared search only reorders beams within each image. Static cues
         # are identical for all beams of that image, so no reorder is needed.
         return self.decoder(
             input_ids=input_ids, memory=memory, memory_key_padding_mask=memory_key_padding_mask,
-            fact_memory=self.fact_memory, fact_padding_mask=self.fact_padding_mask,
-            fact_token_ids=self.fact_token_ids, fact_token_mask=self.fact_token_mask,
+            cue_memory=self.cue_memory, cue_padding_mask=self.cue_padding_mask,
+            cue_token_ids=self.cue_token_ids, cue_token_mask=self.cue_token_mask,
             return_last_step_only=True,
         )
 
@@ -38,7 +38,7 @@ class _FactBiasBeamDecoder(nn.Module):
 @torch.no_grad()
 def generate_captions(
     model: nn.Module, dataloader: Iterable, vocab: Vocabulary, beam_size: int,
-    max_length: int, accelerator: Accelerator, fact_encoder: CachedCLIPFactEncoder,
+    max_length: int, accelerator: Accelerator, cue_encoder: CachedCLIPCueEncoder,
     length_penalty: float = 1.0, show_progress: bool = False,
     include_cls_token: bool = False,
 ) -> dict[int, list[str]]:
@@ -47,19 +47,19 @@ def generate_captions(
     captions = {}
     iterator = tqdm(
         dataloader, disable=not (show_progress and accelerator.is_local_main_process),
-        leave=False, desc="Generating Fact Fusion Fact Bias",
+        leave=False, desc="Generating Cue Fusion Cue Bias",
     )
-    for visual_inputs, facts, image_ids in iterator:
+    for visual_inputs, cues, image_ids in iterator:
         visual_inputs = visual_inputs.to(accelerator.device)
         image_ids = image_ids.to(accelerator.device)
-        fact_features, fact_mask = fact_encoder.encode(facts)
-        fact_token_ids, fact_token_mask = encode_fact_token_ids(facts, vocab, accelerator.device)
+        cue_features, cue_mask = cue_encoder.encode(cues)
+        cue_token_ids, cue_token_mask = encode_cue_token_ids(cues, vocab, accelerator.device)
         with accelerator.autocast():
-            memory, fact_memory, fact_padding_mask = base_model.encode_memory(
-                visual_inputs, fact_features, fact_mask, include_cls_token=include_cls_token,
+            memory, cue_memory, cue_padding_mask = base_model.encode_memory(
+                visual_inputs, cue_features, cue_mask, include_cls_token=include_cls_token,
             )
             beam_decoder = _FactBiasBeamDecoder(
-                base_model.decoder, fact_memory, fact_padding_mask, fact_token_ids, fact_token_mask, beam_size,
+                base_model.decoder, cue_memory, cue_padding_mask, cue_token_ids, cue_token_mask, beam_size,
             )
             sequences = beam_search(
                 beam_decoder, memory, vocab, beam_size, max_length, length_penalty,

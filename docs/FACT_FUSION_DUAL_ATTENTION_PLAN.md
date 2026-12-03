@@ -26,22 +26,22 @@ Giả thuyết cần kiểm chứng: attention riêng cho facts và gate tại t
 
 ### Nhánh fusion
 
-Dùng nguyên quy tắc của `src/shared/facts/dataset.py` và kiến trúc trong `src/shared/facts/fusion.py`:
+Dùng nguyên quy tắc của `src/shared/cues/dataset.py` và kiến trúc trong `src/shared/cues/fusion.py`:
 
 1. Đọc contexts từ các path hiện có, sử dụng dữ liệu chưa chuẩn hóa entity aliases.
 2. Sort captions theo `TEXT_RAG_CAPTION_SORT_BY`: `clip` giữ thứ tự lưu sẵn, `itm` sắp xếp giảm dần ổn định theo ITM score.
 3. Chọn `TOP_K_CAPTIONS`, sau đó gom đủ `object_texts`, `attribute_texts`, `triplet_texts`.
 4. Trim/gộp whitespace, bỏ chuỗi rỗng, deduplicate theo chuỗi và giữ thứ tự xuất hiện. Không thay casing hoặc tách từ trong chuỗi đưa vào CLIP.
 5. Mỗi fact được CLIP Text encode thành một vector riêng, dùng `VISUAL_ENCODER_MODEL`, không L2 normalize.
-6. Dùng lại `CachedCLIPFactEncoder`: cache lười CPU RAM FP32, riêng từng process; train và val trong cùng process dùng chung cache.
-7. Projector ảnh và fact vẫn là `Linear → LayerNorm`. Patch ảnh làm Q, toàn bộ facts làm K/V; giữ nguyên residual, norms, FFN và `FACT_FUSION_NLAYERS`.
+6. Dùng lại `CachedCLIPCueEncoder`: cache lười CPU RAM FP32, riêng từng process; train và val trong cùng process dùng chung cache.
+7. Projector ảnh và fact vẫn là `Linear → LayerNorm`. Patch ảnh làm Q, toàn bộ facts làm K/V; giữ nguyên residual, norms, FFN và `CUE_FUSION_NLAYERS`.
 8. Mặc định bỏ CLS; giữ API `include_cls_token=False` như code cũ.
 
 ### Nhánh fact trực tiếp
 
 - Chỉ lấy `attribute_texts` và `triplet_texts` từ đúng các captions đã chọn cho fusion.
-- Gọi `load_rag_fact_lookup(..., return_indices=True)` để tạo danh sách facts đã dedup và chỉ số theo từng cột trong cùng lượt đọc context. Các pipeline khác giữ mặc định `return_indices=False` để chỉ nhận danh sách facts như trước.
-- Chọn các index thuộc attribute/triplet, mỗi index một lần theo thứ tự danh sách fusion đã dedup. Lấy vector CLIP trực tiếp từ `fact_features`, trước fact projector; không cần loader đọc lại context riêng.
+- Gọi `load_rag_cue_lookup(..., return_indices=True)` để tạo danh sách facts đã dedup và chỉ số theo từng cột trong cùng lượt đọc context. Các pipeline khác giữ mặc định `return_indices=False` để chỉ nhận danh sách facts như trước.
+- Chọn các index thuộc attribute/triplet, mỗi index một lần theo thứ tự danh sách fusion đã dedup. Lấy vector CLIP trực tiếp từ `cue_features`, trước fact projector; không cần loader đọc lại context riêng.
 - Một chuỗi xuất hiện ở cả object và attribute/triplet vẫn được chọn cho nhánh trực tiếp nếu nó xuất hiện trong attribute/triplet. Không dựa vào các khoảng index cố định để xác định loại fact vì fusion đã dedup giữa các cột.
 - Index và padding mask của tập con phải luôn đồng bộ với thứ tự facts dùng cho CLIP/fusion. Không tự sort lại vectors sau khi tạo index.
 - Không gọi CLIP lần hai. Nhánh bổ sung dùng adapter riêng; gradient của nhánh này không đi qua fact projector của fusion. CLIP vẫn đóng băng.
@@ -73,7 +73,7 @@ Dropout                                        │
 
 ```text
 F_adapted = residual(F) + Dropout(W2 · Dropout(ReLU(W1 · LayerNorm(F) + b1)) + b2)
-C = fact_feature_dim; D = d_model
+C = cue_feature_dim; D = d_model
 residual(F) = F nếu C == D; Linear(C → D)(F) nếu C != D.
 ```
 
@@ -97,8 +97,8 @@ C_img  = ImageCrossAttention(Q=H, K=M_img,  V=M_img)
 C_fact = FactCrossAttention(Q=H,  K=M_fact, V=M_fact)
 
 C_img_gate  = LayerNorm_img(C_img)
-C_fact_gate = LayerNorm_fact(C_fact)
-G = sigmoid(GateMLP(concat(H, C_img_gate, C_fact_gate)))
+C_cue_gate = LayerNorm_fact(C_fact)
+G = sigmoid(GateMLP(concat(H, C_img_gate, C_cue_gate)))
 C = (1 - G) * C_img + G * C_fact
 
 Z = LayerNorm(H + Dropout(C))
@@ -122,9 +122,9 @@ Mỗi decoder layer có hai LayerNorm dành riêng cho đầu vào context của
 ```text
 H:                              [B, T, D]  # Đã qua Add & Norm
 C_img_gate  = LayerNorm_img(C_img):  [B, T, D]
-C_fact_gate = LayerNorm_fact(C_fact): [B, T, D]
+C_cue_gate = LayerNorm_fact(C_fact): [B, T, D]
     ↓
-concat(H, C_img_gate, C_fact_gate): [B, T, 3D]
+concat(H, C_img_gate, C_cue_gate): [B, T, 3D]
     → Linear(3D → D)
     → ReLU
     → Linear(D → 1)
@@ -134,7 +134,7 @@ G: [B, T, 1]
 
 - Giữ nguyên `H = LayerNorm(X + Dropout(MaskedSelfAttention(X, X, X)))` làm đầu vào gate; không thêm LayerNorm thứ hai cho H ở đây.
 - `LayerNorm_img(D)` và `LayerNorm_fact(D)` có tham số học riêng với nhau, với các norms khác và với các decoder layers khác. Chúng chuẩn hóa theo chiều D tại từng vị trí để giảm ảnh hưởng của chênh lệch độ lớn giữa hai contexts lên MLP gate.
-- Chỉ dùng `C_img_gate`, `C_fact_gate` để tính G. Phép kết hợp luôn là `C = (1 - G) * C_img + G * C_fact` với contexts gốc; sau đó giữ `Z = LayerNorm(H + Dropout(C))` và FFN như mục 4. Không thêm LayerNorm cho toàn bộ vector concat trong thiết kế này.
+- Chỉ dùng `C_img_gate`, `C_cue_gate` để tính G. Phép kết hợp luôn là `C = (1 - G) * C_img + G * C_fact` với contexts gốc; sau đó giữ `Z = LayerNorm(H + Dropout(C))` và FFN như mục 4. Không thêm LayerNorm cho toàn bộ vector concat trong thiết kế này.
 - Cùng MLP áp dụng cho mọi ảnh và vị trí trong một layer; đầu vào khác nhau tạo gate khác nhau.
 - Gate là một scalar cho toàn bộ vector context của một vị trí, không phải gate cho từng fact, từng head hoặc từng chiều D.
 - Khởi tạo weight của Linear cuối bằng 0 và bias bằng `log(0.1 / 0.9) ≈ -2.197224577`. Khi đó gate ban đầu bằng 0.1 ở mọi vị trí có facts, trong sai số số học.
@@ -156,7 +156,7 @@ Ký hiệu `B`: số ảnh, `P`: số patch, `N_all`: số facts fusion, `N`: s�
 | Attribute/triplet memory trước adapter | `[B, N, C]` |
 | Attribute/triplet memory sau adapter | `[B, N, D]` |
 | Fact key padding mask | `[B, N]`, True = padding |
-| H, C_img, C_fact, C_img_gate, C_fact_gate, C | `[B, T, D]` |
+| H, C_img, C_fact, C_img_gate, C_cue_gate, C | `[B, T, D]` |
 | Đầu vào MLP gate | `[B, T, 3D]` |
 | Gate | `[B, T, 1]` |
 | Logits | `[B, T, V]` |
@@ -206,15 +206,15 @@ script/fact_fusion_dual_attention/
     train.py
     generate_captions.py
 
-tests/test_fact_fusion_dual_attention.py
+tests/test_cue_fusion_dual_attention.py
 ```
 
 - Dùng trực tiếp shared facts encoder, fusion, datasets khi phù hợp, positional encoding, vocabulary, checkpoint, scheduler, utils và beam search. Dataset mới chỉ bổ sung logic chọn tập con/index/mask cần thiết, giữ dữ liệu batch dạng tuple với các biến tường minh.
 - Không tạo file import trung gian; không sao chép nguyên module chỉ để đổi tên. Thành phần riêng của pipeline để trong thư mục pipeline, không đẩy thêm vào shared.
 - Không sửa `src/shared/decoder.py`, shared fusion hoặc pipeline Fact cũ để phục vụ decoder mới.
 - Hướng dẫn chạy đã bổ sung trong `docs/SCRIPT.md`, mục Fact Fusion Dual Attention.
-- Giữ các config hiện có: `VISUAL_ENCODER_MODEL`, `RAG_CONTEXTS_SUBDIR`, `TEXT_RAG_CAPTION_SORT_BY`, `TOP_K_CAPTIONS`, `FACT_TEXT_BATCH_SIZE`, `FACT_FUSION_NLAYERS`, kiến trúc và train config.
-- Chưa cần `CTX_NLAYERS`, `FACT_CTX_TOKENS_PER_CAPTION`, `MAX_FACT_CTX_LENGTH`, candidate token IDs hoặc tham số alpha của logit bias.
+- Giữ các config hiện có: `VISUAL_ENCODER_MODEL`, `RAG_CONTEXTS_SUBDIR`, `TEXT_RAG_CAPTION_SORT_BY`, `TOP_K_CAPTIONS`, `CUE_TEXT_BATCH_SIZE`, `CUE_FUSION_NLAYERS`, kiến trúc và train config.
+- Chưa cần `CTX_NLAYERS`, `CUE_CTX_TOKENS_PER_CAPTION`, `MAX_CUE_CTX_LENGTH`, candidate token IDs hoặc tham số alpha của logit bias.
 - Dùng RUN_MODE mới và khác nhau giữa các seed, vì path checkpoint hiện theo RUN_MODE, không tự chia thư mục theo SEED.
 
 Ví dụ env cho một run mới:
@@ -224,8 +224,8 @@ RUN_MODE=fact_fusion_dual_attention_itm_42
 SEED=42
 TEXT_RAG_CAPTION_SORT_BY=itm
 TOP_K_CAPTIONS=4
-FACT_FUSION_NLAYERS=1
-FACT_TEXT_BATCH_SIZE=128
+CUE_FUSION_NLAYERS=1
+CUE_TEXT_BATCH_SIZE=128
 ```
 
 RAG_CONTEXTS_SUBDIR và các config khác giữ cùng giá trị với run Fact dùng làm mốc so sánh.
@@ -257,7 +257,7 @@ Sau khi kiểm tra code đạt yêu cầu, đánh giá các seed 42/43/44 với 
 
 ## 12. Triển khai và kiểm tra thực tế
 
-Đã tạo `src/fact_fusion_dual_attention`, `script/fact_fusion_dual_attention/train.py`, `script/fact_fusion_dual_attention/generate_captions.py` và `tests/test_fact_fusion_dual_attention.py`. Không thay source các pipeline cũ hoặc shared.
+Đã tạo `src/fact_fusion_dual_attention`, `script/fact_fusion_dual_attention/train.py`, `script/fact_fusion_dual_attention/generate_captions.py` và `tests/test_cue_fusion_dual_attention.py`. Không thay source các pipeline cũ hoặc shared.
 
 - Dataset kế thừa shared Fact dataset; chỉ bổ sung index tập con và collate index/mask. `encode_memory()` dùng lại `encode_fusion()` và lấy đúng vectors CLIP trước projector bằng gather, sau đó chạy một adapter dùng chung.
 - Decoder layer kế thừa `nn.TransformerDecoderLayer` để giữ self-attention, các norms và FFN cũ; thay khối cross-attention bằng hai nhánh có gate. LayerNorm của hai contexts chỉ dùng trong đầu vào MLP gate.
@@ -267,5 +267,5 @@ Sau khi kiểm tra code đạt yêu cầu, đánh giá các seed 42/43/44 với 
 - Test script train/val/generate mỗi giai đoạn chỉ một batch hai ảnh, `NUM_WORKERS=0`, dùng tiny CLIP local. Kiểm tra cache tái sử dụng, CLIP đóng băng, JSON có imgid/cocoid/caption, scheduler global step và strict checkpoint loading.
 - CUDA FP16 forward/backward và beam search trên một batch đã pass; gradients hữu hạn.
 - DDP Gloo hai process CPU đã pass: gradient và SGD updates khớp reference batch gộp khi một rank thiếu facts, cả hai rank có facts và cả hai rank thiếu facts. Test dùng lại một batch tổng hợp nhỏ mỗi rank, không chạy full training.
-- Đã chạy 24 test hồi quy của Fact/shared, fact bias và token bias. Một test script Fact cũ ban đầu import đường dẫn đã đổi tên `script.fact_rag`; đã cập nhật đúng hai import trong test thành `script.fact_fusion` và chạy lại test đó thành công. Không sửa scripts/models cũ.
+- Đã chạy 24 test hồi quy của Fact/shared, fact bias và token bias. Một test script Fact cũ ban đầu import đường dẫn đã đổi tên `script.fact_rag`; đã cập nhật đúng hai import trong test thành `script.semantic_cue_fusion` và chạy lại test đó thành công. Không sửa scripts/models cũ.
 - Đã kiểm tra parse/import các module mới và whitespace diff. Chưa chạy full dataset hoặc nhiều GPU vật lý; test DDP hai process CPU không thay thế xác nhận NCCL/multi-GPU thực tế.

@@ -191,10 +191,10 @@ BEAM_SIZE = int(os.getenv("BEAM_SIZE", "5"))
 # Image RAG and multimodal RAG.
 TOP_K_RAG_IMAGES = int(os.getenv("TOP_K_RAG_IMAGES", "4"))
 
-# Caption context for text, multimodal and fact-text RAG.
+# Caption context for text, multimodal and cue-text RAG.
 CTX_NLAYERS = int(os.getenv("CTX_NLAYERS", "2"))
 TOP_K_CAPTIONS = int(os.getenv("TOP_K_CAPTIONS", "4"))
-# Caption selection for all text/fact pipelines; 'clip' preserves stored order.
+# Caption selection for all text/cue pipelines; 'clip' preserves stored order.
 TEXT_RAG_CAPTION_SORT_BY = os.getenv("TEXT_RAG_CAPTION_SORT_BY", "itm").strip().lower()
 CTX_TOKENS_PER_CAPTION = int(os.getenv("CTX_TOKENS_PER_CAPTION", "22"))
 MAX_CTX_LENGTH = int(
@@ -204,17 +204,17 @@ MAX_CTX_LENGTH = int(
     )
 )
 
-# Supplementary fact tokens: a separate budget for each selected caption,
-# including EOS separators, while preserving every retained fact in full.
-FACT_CTX_TOKENS_PER_CAPTION = int(os.getenv("FACT_CTX_TOKENS_PER_CAPTION", "20"))
-MAX_FACT_CTX_LENGTH = TOP_K_CAPTIONS * FACT_CTX_TOKENS_PER_CAPTION
+# Supplementary cue tokens: a separate budget for each selected caption,
+# including EOS separators, while preserving every retained cue in full.
+CUE_CTX_TOKENS_PER_CAPTION = int(os.getenv("CUE_CTX_TOKENS_PER_CAPTION", "20"))
+MAX_CUE_CTX_LENGTH = TOP_K_CAPTIONS * CUE_CTX_TOKENS_PER_CAPTION
 
-# Fact-prefix decoder: total budget includes separators and the final SOS.
-FACT_PREFIX_TOKENS_PER_CAPTION = int(os.getenv("FACT_PREFIX_TOKENS_PER_CAPTION", "30"))
-if FACT_PREFIX_TOKENS_PER_CAPTION < 1:
-    raise ValueError("FACT_PREFIX_TOKENS_PER_CAPTION must be positive.")
-MAX_FACT_PREFIX_LENGTH = TOP_K_CAPTIONS * FACT_PREFIX_TOKENS_PER_CAPTION + 1
+# Cue-prefix decoder: total budget includes separators and the final SOS.
+CUE_PREFIX_TOKENS_PER_CAPTION = int(os.getenv("CUE_PREFIX_TOKENS_PER_CAPTION", "30"))
+if CUE_PREFIX_TOKENS_PER_CAPTION < 1:
+    raise ValueError("CUE_PREFIX_TOKENS_PER_CAPTION must be positive.")
+MAX_CUE_PREFIX_LENGTH = TOP_K_CAPTIONS * CUE_PREFIX_TOKENS_PER_CAPTION + 1
 
-# All fact pipelines: fusion depth and the maximum uncached phrases encoded at once.
-FACT_FUSION_NLAYERS = int(os.getenv("FACT_FUSION_NLAYERS", "1"))
-FACT_TEXT_BATCH_SIZE = int(os.getenv("FACT_TEXT_BATCH_SIZE", "128"))
+# All cue pipelines: fusion depth and the maximum uncached phrases encoded at once.
+CUE_FUSION_NLAYERS = int(os.getenv("CUE_FUSION_NLAYERS", "1"))
+CUE_TEXT_BATCH_SIZE = int(os.getenv("CUE_TEXT_BATCH_SIZE", "128"))

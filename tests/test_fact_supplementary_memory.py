@@ -19,17 +19,17 @@ import torch
 from src.fact_memory.models import FactMemoryRAGCaptioner
 from src.fact_text.dataset import RAGFeatureDataset, load_caption_context_lookup
 from src.fact_text.models import FactTextRAGCaptioner
-from src.shared.facts.dataset import load_rag_fact_lookup
-from src.shared.facts.encoder import CachedCLIPFactEncoder
+from src.shared.cues.dataset import load_rag_cue_lookup
+from src.shared.cues.encoder import CachedCLIPCueEncoder
 from src.shared.inference import beam_search
 from src.shared.vocabulary import Vocabulary
-from test_fact_rag import TinyTokenizer, close_loader_stores, tiny_clip
+from test_semantic_cue_fusion import TinyTokenizer, close_loader_stores, tiny_clip
 
 
 def make_model(caption_context=False, vocab_size=12, pad_idx=0):
     kwargs = dict(
         vocab_size=vocab_size, d_model=16, nheads=2, nlayers=1, dropout=0.,
-        max_length=6, pad_idx=pad_idx, visual_feature_dim=6, fact_feature_dim=8,
+        max_length=6, pad_idx=pad_idx, visual_feature_dim=6, cue_feature_dim=8,
     )
     if caption_context:
         return FactTextRAGCaptioner(**kwargs, context_layers=1, max_context_length=8)
@@ -39,8 +39,8 @@ def make_model(caption_context=False, vocab_size=12, pad_idx=0):
 def inputs(caption_context=False, device="cpu"):
     values = dict(
         visual_inputs=torch.randn(2, 4, 6, device=device),
-        fact_features=torch.randn(2, 3, 8, device=device),
-        fact_attention_mask=torch.tensor([[True, False, False], [True, True, True]], device=device),
+        cue_features=torch.randn(2, 3, 8, device=device),
+        cue_attention_mask=torch.tensor([[True, False, False], [True, True, True]], device=device),
     )
     if caption_context:
         values["rag_input_ids"] = torch.tensor([[4, 5, 0, 0], [5, 6, 7, 0]], device=device)
@@ -66,13 +66,13 @@ def write_context(path):
 
 
 class SupplementaryMemoryTests(unittest.TestCase):
-    def test_direct_fact_memory_reuses_the_fusion_keys_and_values(self):
+    def test_direct_cue_memory_reuses_the_fusion_keys_and_values(self):
         model = make_model().eval()
         values = inputs()
         projected = []
         keys = []
         with ExitStack() as cleanup:
-            cleanup.callback(model.fact_projector.register_forward_hook(
+            cleanup.callback(model.cue_projector.register_forward_hook(
                 lambda module, args, output: projected.append(output),
             ).remove)
             cleanup.callback(model.fusion[0].attention.register_forward_pre_hook(
@@ -96,7 +96,7 @@ class SupplementaryMemoryTests(unittest.TestCase):
         values = inputs(caption_context=True)
         memory, padding = model.encode_memory(**values)
         fused, _, _ = model.encode_fusion(
-            values["visual_inputs"], values["fact_features"], values["fact_attention_mask"],
+            values["visual_inputs"], values["cue_features"], values["cue_attention_mask"],
         )
         context = model.context_encoder(values["rag_input_ids"], values["rag_attention_mask"])
         torch.testing.assert_close(memory[:, :3], fused)
@@ -110,7 +110,7 @@ class SupplementaryMemoryTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "caption context token"):
             model.encode_memory(**empty)
 
-    def test_logits_ignore_cls_fact_padding_and_caption_padding(self):
+    def test_logits_ignore_cls_cue_padding_and_caption_padding(self):
         ids = torch.tensor([[1, 4, 2, 0, 0, 0], [1, 5, 6, 2, 0, 0]])
         for caption_context in (False, True):
             with self.subTest(caption_context=caption_context), torch.no_grad():
@@ -119,24 +119,24 @@ class SupplementaryMemoryTests(unittest.TestCase):
                 expected = model(**values, input_ids=ids, attention_mask=ids.ne(0))
                 changed = {key: value.clone() for key, value in values.items()}
                 changed["visual_inputs"][:, 0] += 1000
-                changed["fact_features"][~values["fact_attention_mask"]] += 1000
+                changed["cue_features"][~values["cue_attention_mask"]] += 1000
                 if caption_context:
                     changed["rag_input_ids"][values["rag_attention_mask"].eq(0)] = 9
                 actual = model(**changed, input_ids=ids, attention_mask=ids.ne(0))
                 torch.testing.assert_close(actual, expected)
-                changed["fact_features"][0, 0] *= -1
+                changed["cue_features"][0, 0] *= -1
                 affected = model(**changed, input_ids=ids, attention_mask=ids.ne(0))
                 self.assertFalse(torch.allclose(affected[0], expected[0]))
 
-    def test_direct_fact_memory_accepts_different_slot_counts(self):
+    def test_direct_cue_memory_accepts_different_slot_counts(self):
         model = make_model().eval()
         values = inputs()
         ids = torch.tensor([[1, 4, 2], [1, 5, 2]])
         with torch.no_grad():
             expected = model(**values, input_ids=ids, attention_mask=ids.ne(0))
-            values["fact_features"] = torch.cat([values["fact_features"], torch.randn(2, 4, 8)], dim=1)
-            values["fact_attention_mask"] = torch.cat([
-                values["fact_attention_mask"], torch.zeros(2, 4, dtype=torch.bool),
+            values["cue_features"] = torch.cat([values["cue_features"], torch.randn(2, 4, 8)], dim=1)
+            values["cue_attention_mask"] = torch.cat([
+                values["cue_attention_mask"], torch.zeros(2, 4, dtype=torch.bool),
             ], dim=1)
             actual = model(**values, input_ids=ids, attention_mask=ids.ne(0))
         torch.testing.assert_close(actual, expected)
@@ -155,7 +155,7 @@ class SupplementaryMemoryTests(unittest.TestCase):
                 for name, parameter in model.named_parameters():
                     self.assertIsNotNone(parameter.grad, name)
                     self.assertTrue(torch.isfinite(parameter.grad).all(), name)
-                self.assertGreater(model.fact_projector[0].weight.grad.abs().sum().item(), 0)
+                self.assertGreater(model.cue_projector[0].weight.grad.abs().sum().item(), 0)
                 self.assertGreater(model.fusion[0].attention.in_proj_weight.grad.abs().sum().item(), 0)
                 if caption_context:
                     self.assertGreater(model.context_encoder.encoder.layers[0].linear1.weight.grad.abs().sum().item(), 0)
@@ -188,17 +188,17 @@ class SupplementaryMemoryTests(unittest.TestCase):
 
 
 class SupplementaryDatasetTests(unittest.TestCase):
-    def test_caption_tokens_and_facts_follow_the_same_selected_caption(self):
+    def test_caption_tokens_and_cues_follow_the_same_selected_caption(self):
         with tempfile.TemporaryDirectory() as directory:
             context = Path(directory) / "contexts.parquet"
             write_context(context)
-            facts = load_rag_fact_lookup(context, 1, "itm")
+            cues = load_rag_cue_lookup(context, 1, "itm")
             captions = load_caption_context_lookup(context, 1, "itm")
-            self.assertEqual(facts[7], ["dog", "red dog", "dog on grass"])
+            self.assertEqual(cues[7], ["dog", "red dog", "dog on grass"])
             self.assertEqual(captions[7], [["red", "dog"]])
-            facts = load_rag_fact_lookup(context, 1, "clip")
+            cues = load_rag_cue_lookup(context, 1, "clip")
             captions = load_caption_context_lookup(context, 1, "clip")
-            self.assertEqual(facts[7], ["outside"])
+            self.assertEqual(cues[7], ["outside"])
             self.assertEqual(captions[7], [["dog", "tree"]])
             table = pq.read_table(context)
             rows = table.to_pylist()
@@ -230,20 +230,20 @@ class SupplementaryDatasetTests(unittest.TestCase):
 
 class SupplementaryScriptTests(unittest.TestCase):
     def test_both_pipelines_train_validate_and_generate_one_batch_with_zero_workers(self):
-        for pipeline in ("fact_text_rag", "fact_memory_rag"):
+        for pipeline in ("fact_text", "fact_memory"):
             with self.subTest(pipeline=pipeline):
                 self.run_pipeline(pipeline)
 
     def run_pipeline(self, pipeline):
-        train = importlib.import_module(f"script.{pipeline}.train_rag")
-        generate = importlib.import_module(f"script.{pipeline}.generate_rag_captions")
+        train = importlib.import_module(f"script.{pipeline}.train")
+        generate = importlib.import_module(f"script.{pipeline}.generate_captions")
         accelerator = Accelerator(cpu=True)
         text_model = tiny_clip()
         initial_text = copy.deepcopy(text_model.state_dict())
         tokenizer = TinyTokenizer()
         encoders = []
         batch_widths = []
-        original_collate = train.collate_fact_batch
+        original_collate = train.collate_cue_batch
 
         def collate_tuples(samples):
             self.assertTrue(all(isinstance(sample, tuple) for sample in samples))
@@ -253,7 +253,7 @@ class SupplementaryScriptTests(unittest.TestCase):
             return batch
 
         def make_encoder(*args):
-            encoder = CachedCLIPFactEncoder(*args)
+            encoder = CachedCLIPCueEncoder(*args)
             encoders.append(encoder)
             return encoder
 
@@ -277,7 +277,7 @@ class SupplementaryScriptTests(unittest.TestCase):
             settings = dict(
                 BATCH_SIZE=3, NUM_WORKERS=0, NUM_EPOCHS=1, DMODEL=16, NHEADS=2, NLAYERS=1,
                 DROPOUT=0., MAX_LENGTH=6, CTX_NLAYERS=1, MAX_CTX_LENGTH=8,
-                FACT_FUSION_NLAYERS=1, FACT_TEXT_BATCH_SIZE=2,
+                CUE_FUSION_NLAYERS=1, CUE_TEXT_BATCH_SIZE=2,
                 VISUAL_ENCODER_MODEL="test/clip", TEXT_RAG_CAPTION_SORT_BY="itm", TOP_K_CAPTIONS=1,
                 VOCAB_PATH=vocab_path, BEST_CHECKPOINT_PATH=root / "best.pth",
                 LAST_CHECKPOINT_PATH=root / "last.pth", PREDICTIONS_PATH=root / "predictions.json",
@@ -295,33 +295,33 @@ class SupplementaryScriptTests(unittest.TestCase):
                 name: settings[name] for name in (
                     "BATCH_SIZE", "NUM_WORKERS", "DMODEL", "NHEADS", "NLAYERS",
                     "DROPOUT", "MAX_LENGTH", "CTX_NLAYERS", "MAX_CTX_LENGTH",
-                    "FACT_FUSION_NLAYERS", "FACT_TEXT_BATCH_SIZE", "VISUAL_ENCODER_MODEL",
+                    "CUE_FUSION_NLAYERS", "CUE_TEXT_BATCH_SIZE", "VISUAL_ENCODER_MODEL",
                     "TEXT_RAG_CAPTION_SORT_BY", "TOP_K_CAPTIONS", "VOCAB_PATH",
                     "BEST_CHECKPOINT_PATH", "PREDICTIONS_PATH", "RUN_MODE", "BEAM_SIZE",
                     "TEST_DF_PATH", "TEST_I2T_PATH", "TEST_VISUAL_FEATURES_PATH",
                 )
             }
-            if pipeline == "fact_memory_rag":
+            if pipeline == "fact_memory":
                 training_settings.pop("CTX_NLAYERS")
                 training_settings.pop("MAX_CTX_LENGTH")
                 generation_settings.pop("CTX_NLAYERS")
                 generation_settings.pop("MAX_CTX_LENGTH")
             cleanup.enter_context(patch.multiple(train, **training_settings))
             cleanup.enter_context(patch.multiple(generate, **generation_settings))
-            cleanup.enter_context(patch("src.shared.facts.encoder.AutoTokenizer.from_pretrained", return_value=tokenizer))
-            cleanup.enter_context(patch("src.shared.facts.encoder.CLIPTextModelWithProjection.from_pretrained", return_value=text_model))
+            cleanup.enter_context(patch("src.shared.cues.encoder.AutoTokenizer.from_pretrained", return_value=tokenizer))
+            cleanup.enter_context(patch("src.shared.cues.encoder.CLIPTextModelWithProjection.from_pretrained", return_value=text_model))
             cleanup.enter_context(patch.object(train, "Accelerator", return_value=accelerator))
             cleanup.enter_context(patch.object(generate, "Accelerator", return_value=accelerator))
-            cleanup.enter_context(patch.object(train, "CachedCLIPFactEncoder", side_effect=make_encoder))
-            cleanup.enter_context(patch.object(generate, "CachedCLIPFactEncoder", side_effect=make_encoder))
-            cleanup.enter_context(patch.object(train, "collate_fact_batch", side_effect=collate_tuples))
-            cleanup.enter_context(patch.object(generate, "collate_fact_batch", side_effect=collate_tuples))
+            cleanup.enter_context(patch.object(train, "CachedCLIPCueEncoder", side_effect=make_encoder))
+            cleanup.enter_context(patch.object(generate, "CachedCLIPCueEncoder", side_effect=make_encoder))
+            cleanup.enter_context(patch.object(train, "collate_cue_batch", side_effect=collate_tuples))
+            cleanup.enter_context(patch.object(generate, "collate_cue_batch", side_effect=collate_tuples))
             train.main()
             checkpoint = torch.load(settings["BEST_CHECKPOINT_PATH"], weights_only=True)
             self.assertEqual(checkpoint["epoch"], 1)
             self.assertEqual(checkpoint["global_step"], 1)
             self.assertTrue(torch.isfinite(torch.tensor(checkpoint["train_loss"])))
-            self.assertTrue(all(not key.startswith("fact_encoder") for key in checkpoint["model_state_dict"]))
+            self.assertTrue(all(not key.startswith("cue_encoder") for key in checkpoint["model_state_dict"]))
             self.assertEqual(len(encoders[0].cache), 4)
             self.assertEqual(len(tokenizer.calls), 2)  # Validation reuses the training cache.
             with patch(f"src.{pipeline}.inference_rag.beam_search", wraps=beam_search) as search:
@@ -336,7 +336,7 @@ class SupplementaryScriptTests(unittest.TestCase):
             self.assertTrue(all(isinstance(row["caption"], str) for row in predictions))
             self.assertEqual(len(encoders[1].cache), 4)
             self.assertEqual(len(tokenizer.calls), 4)  # Generation owns a fresh cache.
-            self.assertEqual(batch_widths, [6, 6, 5] if pipeline == "fact_text_rag" else [4, 4, 3])
+            self.assertEqual(batch_widths, [6, 6, 5] if pipeline == "fact_text" else [4, 4, 3])
             for key, value in text_model.state_dict().items():
                 torch.testing.assert_close(value, initial_text[key], rtol=0, atol=0)
             self.assertTrue(all(parameter.grad is None for parameter in text_model.parameters()))
