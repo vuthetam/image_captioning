@@ -12,7 +12,8 @@ PROJECT_ROOT = Path(__file__).resolve().parents[2]
 if str(PROJECT_ROOT) not in sys.path:
     sys.path.insert(0, str(PROJECT_ROOT))
 
-from src.shared.cues.dataset import RAGFeatureCaptionDataset, collate_cue_batch
+from src.semantic_cue_fusion.dataset import RAGFeatureCaptionDataset
+from src.shared.cues.dataset import collate_cue_batch
 from src.shared.cues.encoder import CachedCLIPCueEncoder
 from src.semantic_cue_fusion.engine_rag import train_one_epoch
 from src.semantic_cue_fusion.models import SemanticCueFusionCaptioner
@@ -20,7 +21,7 @@ from src.shared.checkpoint import save_epoch_checkpoint
 from src.shared.config import (
     SEED,
     BATCH_SIZE, RUN_CHECKPOINT_DIR, RETRIEVAL_OPENCLIP_MODEL_ID, RAG_CONTEXTS_SUBDIR, DMODEL, DROPOUT, CUE_FUSION_NLAYERS,
-    CUE_TEXT_BATCH_SIZE, LEARNING_RATE, MAX_GRAD_NORM,
+    CUE_TEXT_BATCH_SIZE, FUSION_CONTEXT_TYPE, LEARNING_RATE, MAX_GRAD_NORM,
     MAX_LENGTH, MIN_LR_RATIO, NHEADS, NLAYERS, NUM_EPOCHS, NUM_WORKERS, RUN_MODE,
     TEXT_RAG_CAPTION_SORT_BY, TOP_K_CAPTIONS, TRAIN_DF_PATH, TRAIN_I2T_PATH,
     TRAIN_VISUAL_FEATURES_PATH,
@@ -47,6 +48,7 @@ def build_model_config(visual_feature_dim, cue_feature_dim, vocab):
         "visual_encoder_model": VISUAL_ENCODER_MODEL,
         "retrieval_model": RETRIEVAL_OPENCLIP_MODEL_ID,
         "rag_contexts_subdir": RAG_CONTEXTS_SUBDIR,
+        "fusion_context_type": FUSION_CONTEXT_TYPE,
         "top_k": TOP_K_CAPTIONS, "caption_sort_by": TEXT_RAG_CAPTION_SORT_BY,
         "include_cls_token": False,
     }
@@ -62,6 +64,7 @@ def main() -> None:
     train_dataset = RAGFeatureCaptionDataset(
         pd.read_parquet(TRAIN_DF_PATH), vocab, TRAIN_VISUAL_FEATURES_PATH, TRAIN_I2T_PATH,
         MAX_LENGTH, TOP_K_CAPTIONS, TEXT_RAG_CAPTION_SORT_BY,
+        fusion_context_type=FUSION_CONTEXT_TYPE,
     )
     train_loader = DataLoader(
         train_dataset, batch_size=BATCH_SIZE, shuffle=True, num_workers=NUM_WORKERS,
@@ -82,7 +85,8 @@ def main() -> None:
     )
     model, optimizer, scheduler = accelerator.prepare(model, optimizer, lr_schedule)
     accelerator.print(
-        f"Semantic Cue Fusion; run mode={RUN_MODE}; sort={TEXT_RAG_CAPTION_SORT_BY}; top-k={TOP_K_CAPTIONS}; "
+        f"Semantic Cue Fusion; run mode={RUN_MODE}; context={FUSION_CONTEXT_TYPE}; "
+        f"sort={TEXT_RAG_CAPTION_SORT_BY}; top-k={TOP_K_CAPTIONS}; "
         f"batch/GPU={BATCH_SIZE}; global batch={BATCH_SIZE * accelerator.num_processes}; "
         f"captioner params={sum(p.numel() for p in model.parameters()):,}; "
         f"trainable params={sum(p.numel() for p in trainable_parameters(model)):,}"

@@ -60,16 +60,13 @@ def save_checkpoint(
     return path
 
 
-def load_checkpoint(
-    path: str | Path,
-    model,
-    optimizer=None,
-    strict: bool = True,
-    scheduler=None,
-):
+def load_checkpoint(path: str | Path, model, optimizer=None, strict: bool = True,
+                    scheduler=None, return_metadata: bool = False):
     """Load a checkpoint before preparing the model and scheduler.
 
     The model must be raw or unwrapped; the optimizer may be raw or prepared.
+    By default return (epoch, train_loss, best_val_loss). With return_metadata=True,
+    append a dictionary of checkpoint fields excluding model/optimizer/scheduler states.
     """
     checkpoint = torch.load(Path(path), map_location="cpu", weights_only=True)
 
@@ -106,4 +103,9 @@ def load_checkpoint(
     epoch = int(checkpoint.get("epoch", 0))
     train_loss = float(checkpoint.get("train_loss", 0.0))
     best_val_loss = float(checkpoint.get("best_val_loss", float("inf")))
+    if return_metadata:
+        state_keys = {"model_state_dict", "optimizer_state_dict", "scheduler_state_dict"}
+        metadata = {key: value for key, value in checkpoint.items() if key not in state_keys}
+        return epoch, train_loss, best_val_loss, metadata
+
     return epoch, train_loss, best_val_loss

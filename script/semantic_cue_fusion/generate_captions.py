@@ -1,4 +1,4 @@
-"""Generate test captions from image patches fused with retrieved CLIP cues."""
+"""Generate test captions from patches fused with CLIP cues or retrieved captions."""
 import json
 import os
 import sys
@@ -13,7 +13,8 @@ PROJECT_ROOT = Path(__file__).resolve().parents[2]
 if str(PROJECT_ROOT) not in sys.path:
     sys.path.insert(0, str(PROJECT_ROOT))
 
-from src.shared.cues.dataset import RAGFeatureDataset, collate_cue_batch
+from src.semantic_cue_fusion.dataset import RAGFeatureDataset
+from src.shared.cues.dataset import collate_cue_batch
 from src.shared.cues.encoder import CachedCLIPCueEncoder
 from src.semantic_cue_fusion.inference_rag import generate_captions
 from src.semantic_cue_fusion.models import SemanticCueFusionCaptioner
@@ -22,7 +23,7 @@ from src.shared.inference_log import InferenceTimer, save_inference_log
 from src.shared.config import (
     SEED,
     BATCH_SIZE, BEAM_SIZE, BEST_CHECKPOINT_PATH, DMODEL, DROPOUT, CUE_FUSION_NLAYERS,
-    CUE_TEXT_BATCH_SIZE, MAX_LENGTH, NHEADS, NLAYERS, NUM_WORKERS, PREDICTIONS_PATH,
+    CUE_TEXT_BATCH_SIZE, FUSION_CONTEXT_TYPE, MAX_LENGTH, NHEADS, NLAYERS, NUM_WORKERS, PREDICTIONS_PATH,
     RUN_MODE, TEST_DF_PATH, TEST_I2T_PATH, TEST_VISUAL_FEATURES_PATH,
     TEXT_RAG_CAPTION_SORT_BY, TOP_K_CAPTIONS, VISUAL_ENCODER_MODEL, VOCAB_PATH,
 )
@@ -39,6 +40,7 @@ def main() -> None:
     dataset = RAGFeatureDataset(
         test_df, TEST_VISUAL_FEATURES_PATH, TEST_I2T_PATH,
         TOP_K_CAPTIONS, TEXT_RAG_CAPTION_SORT_BY,
+        fusion_context_type=FUSION_CONTEXT_TYPE,
     )
     loader = DataLoader(
         dataset, batch_size=BATCH_SIZE, shuffle=False, num_workers=NUM_WORKERS,
@@ -54,9 +56,13 @@ def main() -> None:
         visual_feature_dim=dataset.feature_shape[-1], cue_feature_dim=cue_encoder.output_dim,
         fusion_layers=CUE_FUSION_NLAYERS,
     )
-    epoch, _, _ = load_checkpoint(BEST_CHECKPOINT_PATH, model)
+    epoch, _, _, metadata = load_checkpoint(BEST_CHECKPOINT_PATH, model, return_metadata=True)
+    saved_context_type = metadata.get("model_config", {}).get("fusion_context_type")
+    if saved_context_type is not None and saved_context_type != FUSION_CONTEXT_TYPE:
+        raise ValueError("FUSION_CONTEXT_TYPE differs from the checkpoint's training configuration.")
     accelerator.print(
         f"Semantic Cue Fusion; run mode={RUN_MODE}; epoch={epoch}; CLIP Text={VISUAL_ENCODER_MODEL}; "
+        f"context={FUSION_CONTEXT_TYPE}; "
         f"sort={TEXT_RAG_CAPTION_SORT_BY}; top K captions={TOP_K_CAPTIONS}; "
         f"fusion layers={CUE_FUSION_NLAYERS}; cache=lazy CPU RAM per process"
     )
@@ -92,6 +98,7 @@ def main() -> None:
                     "batch_size_per_gpu": BATCH_SIZE, "num_workers": NUM_WORKERS,
                     "beam_size": BEAM_SIZE, "max_length": MAX_LENGTH, "length_penalty": 1.0,
                     "top_k": TOP_K_CAPTIONS, "caption_sort_by": TEXT_RAG_CAPTION_SORT_BY,
+                    "fusion_context_type": FUSION_CONTEXT_TYPE,
                     "fusion_layers": CUE_FUSION_NLAYERS, "cue_text_batch_size": CUE_TEXT_BATCH_SIZE,
                 },
                 "runtime": {

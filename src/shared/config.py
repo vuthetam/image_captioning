@@ -196,6 +196,10 @@ CTX_NLAYERS = int(os.getenv("CTX_NLAYERS", "2"))
 TOP_K_CAPTIONS = int(os.getenv("TOP_K_CAPTIONS", "4"))
 # Caption selection for all text/cue pipelines; 'clip' preserves stored order.
 TEXT_RAG_CAPTION_SORT_BY = os.getenv("TEXT_RAG_CAPTION_SORT_BY", "itm").strip().lower()
+# Semantic Cue Fusion only: encode selected cues or whole retrieved captions.
+FUSION_CONTEXT_TYPE = os.getenv("FUSION_CONTEXT_TYPE", "cues").strip().lower()
+if FUSION_CONTEXT_TYPE not in {"cues", "captions"}:
+    raise ValueError("FUSION_CONTEXT_TYPE must be 'cues' or 'captions'.")
 CTX_TOKENS_PER_CAPTION = int(os.getenv("CTX_TOKENS_PER_CAPTION", "22"))
 MAX_CTX_LENGTH = int(
     os.getenv(

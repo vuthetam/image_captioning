@@ -10,7 +10,8 @@ PROJECT_ROOT = Path(__file__).resolve().parents[2]
 if str(PROJECT_ROOT) not in sys.path:
     sys.path.insert(0, str(PROJECT_ROOT))
 
-from src.shared.cues.dataset import RAGFeatureDataset, collate_cue_batch
+from src.semantic_cue_fusion.dataset import RAGFeatureDataset
+from src.shared.cues.dataset import collate_cue_batch
 from src.shared.cues.encoder import CachedCLIPCueEncoder
 from src.semantic_cue_fusion.inference_rag import generate_captions
 from src.semantic_cue_fusion.models import SemanticCueFusionCaptioner
@@ -19,7 +20,7 @@ from src.shared.checkpoint_selection import ValidationCider, load_epoch_weights,
 from src.shared.config import (
     SEED,
     BATCH_SIZE, BEAM_SIZE, BEST_CHECKPOINT_PATH, RUN_CHECKPOINT_DIR,
-    CUE_TEXT_BATCH_SIZE, MAX_LENGTH, NUM_WORKERS,
+    CUE_TEXT_BATCH_SIZE, FUSION_CONTEXT_TYPE, MAX_LENGTH, NUM_WORKERS,
     VAL_GROUPED_DF_PATH, VAL_I2T_PATH, VAL_VISUAL_FEATURES_PATH,
     TEXT_RAG_CAPTION_SORT_BY, TOP_K_CAPTIONS, VISUAL_ENCODER_MODEL, VOCAB_PATH,
 )
@@ -39,6 +40,7 @@ def main() -> None:
     dataset = RAGFeatureDataset(
         val_df, VAL_VISUAL_FEATURES_PATH, VAL_I2T_PATH,
         TOP_K_CAPTIONS, TEXT_RAG_CAPTION_SORT_BY,
+        fusion_context_type=FUSION_CONTEXT_TYPE,
     )
     loader = DataLoader(
         dataset, batch_size=BATCH_SIZE, shuffle=False, num_workers=NUM_WORKERS,
@@ -66,6 +68,7 @@ def main() -> None:
         "validation_path": str(VAL_GROUPED_DF_PATH), "num_images": len(val_df),
         "beam_size": BEAM_SIZE, "max_length": MAX_LENGTH, "length_penalty": 1.0,
         "caption_sort_by": TEXT_RAG_CAPTION_SORT_BY, "top_k": TOP_K_CAPTIONS,
+        "fusion_context_type": FUSION_CONTEXT_TYPE,
     }
     scores_path = RUN_CHECKPOINT_DIR / "checkpoint_scores.json"
     select_best_checkpoint(

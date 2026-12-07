@@ -96,8 +96,10 @@ class CheckpointSelectionTests(unittest.TestCase):
             "semantic_cue_fusion_prefix_segment": "SemanticCueFusionPrefixSegmentCaptioner",
             "fact_fusion_token_bias": "FactFusionTokenBiasCaptioner",
         }
-        for pipeline in model_names:
-            with self.subTest(pipeline=pipeline), tempfile.TemporaryDirectory() as directory, ExitStack() as cleanup:
+        cases = [(pipeline, "cues") for pipeline in model_names]
+        cases.append(("semantic_cue_fusion", "captions"))
+        for pipeline, context_type in cases:
+            with self.subTest(pipeline=pipeline, context_type=context_type), tempfile.TemporaryDirectory() as directory, ExitStack() as cleanup:
                 root = Path(directory)
                 train = importlib.import_module(f"script.{pipeline}.train_save_epochs")
                 select = importlib.import_module(f"script.{pipeline}.select_checkpoint")
@@ -105,9 +107,9 @@ class CheckpointSelectionTests(unittest.TestCase):
                 context, features, split, grouped_path = [root / name for name in
                                                          ["context.parquet", "features.h5", "train.parquet", "grouped.parquet"]]
                 write_context(context, [
-                    dict(imgid=7, captions=["dog"], itm_scores=[.9], object_texts=[["dog"]],
+                    dict(imgid=7, captions=["A red dog on grass."], itm_scores=[.9], object_texts=[["dog"]],
                          attribute_texts=[["red dog"]], triplet_texts=[["dog on grass"]]),
-                    dict(imgid=8, captions=["tree"], itm_scores=[.8], object_texts=[["tree"]],
+                    dict(imgid=8, captions=["A tree."], itm_scores=[.8], object_texts=[["tree"]],
                          attribute_texts=[[]], triplet_texts=[[]]),
                 ])
                 with h5py.File(features, "w") as handle:
@@ -129,6 +131,8 @@ class CheckpointSelectionTests(unittest.TestCase):
                 )
                 if pipeline in {"semantic_cue_fusion_prefix", "semantic_cue_fusion_prefix_segment"}:
                     common["MAX_CUE_PREFIX_LENGTH"] = 12
+                if pipeline == "semantic_cue_fusion":
+                    common["FUSION_CONTEXT_TYPE"] = context_type
                 training = dict(common, PROJECT_ROOT=root, NUM_EPOCHS=1, RUN_CHECKPOINT_DIR=root / "checkpoints",
                                 TRAIN_DF_PATH=split, TRAIN_I2T_PATH=context, TRAIN_VISUAL_FEATURES_PATH=features)
                 selection = {name: value for name, value in common.items() if hasattr(select, name)}
@@ -143,7 +147,8 @@ class CheckpointSelectionTests(unittest.TestCase):
                     cleanup.enter_context(patch.object(module, "Accelerator", return_value=self.accelerator))
                 text_model = tiny_clip()
                 initial_text = copy.deepcopy(text_model.state_dict())
-                cleanup.enter_context(patch("src.shared.cues.encoder.AutoTokenizer.from_pretrained", return_value=TinyTokenizer()))
+                text_tokenizer = TinyTokenizer()
+                cleanup.enter_context(patch("src.shared.cues.encoder.AutoTokenizer.from_pretrained", return_value=text_tokenizer))
                 cleanup.enter_context(patch("src.shared.cues.encoder.CLIPTextModelWithProjection.from_pretrained", return_value=text_model))
                 cleanup.enter_context(patch("os._exit"))
                 cleanup.callback(close_loader_stores, self.accelerator)
@@ -155,6 +160,12 @@ class CheckpointSelectionTests(unittest.TestCase):
                 checkpoint = torch.load(path, weights_only=True)
                 self.assertEqual(checkpoint["seed"], 42)
                 self.assertEqual(checkpoint["vocab_state"], vocab.to_state())
+                if pipeline == "semantic_cue_fusion":
+                    self.assertEqual(checkpoint["model_config"]["fusion_context_type"], context_type)
+                    expected_texts = {"A red dog on grass.", "A tree."} if context_type == "captions" else {
+                        "dog", "red dog", "dog on grass", "tree",
+                    }
+                    self.assertEqual({text for call in text_tokenizer.calls for text in call}, expected_texts)
                 training_log_path = root / "training_log.json"
                 self.assertFalse((training["RUN_CHECKPOINT_DIR"] / "training_log.json").exists())
                 training_log = json.loads(training_log_path.read_text(encoding="utf-8"))
@@ -204,6 +215,14 @@ class CheckpointSelectionTests(unittest.TestCase):
                 report = json.loads((training["RUN_CHECKPOINT_DIR"] / "checkpoint_scores.json").read_text())
                 self.assertEqual(report["best_epoch"], 2)
                 self.assertEqual([row["CIDEr"] for row in report["epochs"]], [.7, .9])
+                if pipeline == "semantic_cue_fusion":
+                    self.assertEqual(report["fusion_context_type"], context_type)
+                    wrong_config = dict(checkpoint["model_config"], fusion_context_type="captions" if context_type == "cues" else "cues")
+                    with self.assertRaisesRegex(ValueError, "configuration differs"):
+                        load_epoch_weights(path, self.accelerator.unwrap_model(train_epoch.call_args.args[0]), vocab, wrong_config)
+                    with patch.object(generate, "FUSION_CONTEXT_TYPE", wrong_config["fusion_context_type"]):
+                        with self.assertRaisesRegex(ValueError, "FUSION_CONTEXT_TYPE differs"):
+                            generate.main()
                 self.assertEqual(torch.load(root / "best.pth", weights_only=True)["epoch"], 2)
                 # The existing checkpoint loader and generation entry point accept the selected file.
                 model_type = getattr(generate, model_names[pipeline])
@@ -225,6 +244,8 @@ class CheckpointSelectionTests(unittest.TestCase):
                 self.assertEqual(inference_log["seed"], 42)
                 self.assertEqual(inference_log["generation_config"]["beam_size"], 2)
                 self.assertEqual(inference_log["generation_config"]["num_workers"], 0)
+                if pipeline == "semantic_cue_fusion":
+                    self.assertEqual(inference_log["generation_config"]["fusion_context_type"], context_type)
                 self.assertEqual(inference_log["cache_policy"], "lazy_cpu_per_process_initially_empty")
                 self.assertEqual(inference_log["warmup_batches"], 0)
                 self.assertIsNone(inference_log["runtime"]["gpu_name"])

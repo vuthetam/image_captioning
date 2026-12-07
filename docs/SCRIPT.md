@@ -625,13 +625,47 @@ Model, engine train/eval và hàm generate nhận cờ `include_cls_token` (mặ
 
 ```dotenv
 RUN_MODE=semantic_cue_fusion_itm_42
+FUSION_CONTEXT_TYPE=cues
 TEXT_RAG_CAPTION_SORT_BY=itm
 TOP_K_CAPTIONS=4
 CUE_FUSION_NLAYERS=1
 CUE_TEXT_BATCH_SIZE=128
 ```
 
-`CUE_TEXT_BATCH_SIZE` đếm cues chưa cache, độc lập với `BATCH_SIZE` đếm ảnh/caption mẫu
+### Ablation: fusion với caption nguyên văn
+
+Riêng pipeline `semantic_cue_fusion` nhận `FUSION_CONTEXT_TYPE=cues|captions`
+(mặc định `cues`). Với `cues`, quy trình chọn và loại trùng giữ nguyên như trên.
+Với `captions`, dataset chọn cùng top-k sau sort nhưng lấy trực tiếp cột `captions`:
+mỗi caption nguyên văn là một chuỗi cho CLIP Text, không ghép các caption,
+không tách thành cues và không loại các slot caption trùng. Cache vẫn chỉ encode
+mỗi chuỗi duy nhất một lần, nhưng mỗi caption được chọn vẫn giữ một slot trong fusion.
+Encoder hiện có chỉ chuẩn hoá whitespace; giữ nguyên từ, dấu câu và hoa/thường.
+
+Mỗi chuỗi tạo một projected CLIP text vector, qua cùng cue projector và làm K/V
+cho fusion với patch ảnh làm Q. Không thêm token caption vào memory decoder.
+Số vector caption tối đa bằng `TOP_K_CAPTIONS`, còn số vector cues phụ thuộc dữ liệu.
+Caption vượt giới hạn token CLIP vẫn báo lỗi, không bị cắt âm thầm.
+
+Ví dụ `.env` cho caption fusion:
+
+```dotenv
+RUN_MODE=semantic_cue_fusion_captions_itm_42
+FUSION_CONTEXT_TYPE=captions
+TEXT_RAG_CAPTION_SORT_BY=itm
+TOP_K_CAPTIONS=4
+SEED=42
+```
+
+Dùng lại `train_save_epochs.py`, `select_checkpoint.py`, `generate_captions.py`
+trong `script/semantic_cue_fusion/`. Giữ nguyên loại context trong cả ba bước;
+loại này được lưu trong `model_config` của checkpoint từng epoch, `training_log.json`,
+`checkpoint_scores.json` và `inference_log.json`. Chọn checkpoint và generate sẽ báo lỗi
+nếu loại context khác metadata lúc train. Khi so sánh, dùng chung vocabulary (bao gồm token IDs),
+seed, sort, top-k và các siêu tham số khác. Đặt `RUN_MODE` mới cho từng lượt chạy.
+Các pipeline Prefix, Segment và các pipeline khác không sử dụng biến này.
+
+`CUE_TEXT_BATCH_SIZE` đếm chuỗi tri thức chưa cache, độc lập với `BATCH_SIZE` đếm ảnh/caption mẫu
 trên mỗi GPU. Visual features HDF5 phải được trích bằng cùng `VISUAL_ENCODER_MODEL`
 dùng cho CLIP Text. Giữ cùng model, vocabulary, sort, top K và kiến trúc khi resume/generate.
 Checkpoint/kết quả vẫn được tách theo `RUN_MODE` như các pipeline khác.
