@@ -23,7 +23,8 @@ from src.shared.inference_log import InferenceTimer, save_inference_log
 from src.shared.config import (
     SEED,
     BATCH_SIZE, BEAM_SIZE, BEST_CHECKPOINT_PATH, DMODEL, DROPOUT, CUE_FUSION_NLAYERS,
-    CUE_TEXT_BATCH_SIZE, FUSION_CONTEXT_TYPE, MAX_LENGTH, NHEADS, NLAYERS, NUM_WORKERS, PREDICTIONS_PATH,
+    CUE_TEXT_BATCH_SIZE, FUSION_CONTEXT_TYPE, FUSION_CUE_COLUMNS, FUSION_CUE_TYPES,
+    MAX_LENGTH, NHEADS, NLAYERS, NUM_WORKERS, PREDICTIONS_PATH,
     RUN_MODE, TEST_DF_PATH, TEST_I2T_PATH, TEST_VISUAL_FEATURES_PATH,
     TEXT_RAG_CAPTION_SORT_BY, TOP_K_CAPTIONS, VISUAL_ENCODER_MODEL, VOCAB_PATH,
 )
@@ -40,7 +41,7 @@ def main() -> None:
     dataset = RAGFeatureDataset(
         test_df, TEST_VISUAL_FEATURES_PATH, TEST_I2T_PATH,
         TOP_K_CAPTIONS, TEXT_RAG_CAPTION_SORT_BY,
-        fusion_context_type=FUSION_CONTEXT_TYPE,
+        fusion_context_type=FUSION_CONTEXT_TYPE, cue_columns=FUSION_CUE_COLUMNS,
     )
     loader = DataLoader(
         dataset, batch_size=BATCH_SIZE, shuffle=False, num_workers=NUM_WORKERS,
@@ -57,12 +58,17 @@ def main() -> None:
         fusion_layers=CUE_FUSION_NLAYERS,
     )
     epoch, _, _, metadata = load_checkpoint(BEST_CHECKPOINT_PATH, model, return_metadata=True)
-    saved_context_type = metadata.get("model_config", {}).get("fusion_context_type")
+    saved_model_config = metadata.get("model_config", {})
+    saved_context_type = saved_model_config.get("fusion_context_type")
     if saved_context_type is not None and saved_context_type != FUSION_CONTEXT_TYPE:
         raise ValueError("FUSION_CONTEXT_TYPE differs from the checkpoint's training configuration.")
+    saved_cue_types = saved_model_config.get("fusion_cue_types")
+    if FUSION_CONTEXT_TYPE == "cues" and saved_cue_types is not None and saved_cue_types != list(FUSION_CUE_TYPES):
+        raise ValueError("FUSION_CUE_TYPES differs from the checkpoint's training configuration.")
     accelerator.print(
         f"Semantic Cue Fusion; run mode={RUN_MODE}; epoch={epoch}; CLIP Text={VISUAL_ENCODER_MODEL}; "
         f"context={FUSION_CONTEXT_TYPE}; "
+        f"cue types={','.join(FUSION_CUE_TYPES) if FUSION_CONTEXT_TYPE == 'cues' else 'n/a'}; "
         f"sort={TEXT_RAG_CAPTION_SORT_BY}; top K captions={TOP_K_CAPTIONS}; "
         f"fusion layers={CUE_FUSION_NLAYERS}; cache=lazy CPU RAM per process"
     )
@@ -99,6 +105,7 @@ def main() -> None:
                     "beam_size": BEAM_SIZE, "max_length": MAX_LENGTH, "length_penalty": 1.0,
                     "top_k": TOP_K_CAPTIONS, "caption_sort_by": TEXT_RAG_CAPTION_SORT_BY,
                     "fusion_context_type": FUSION_CONTEXT_TYPE,
+                    "fusion_cue_types": list(FUSION_CUE_TYPES) if FUSION_CONTEXT_TYPE == "cues" else None,
                     "fusion_layers": CUE_FUSION_NLAYERS, "cue_text_batch_size": CUE_TEXT_BATCH_SIZE,
                 },
                 "runtime": {

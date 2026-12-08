@@ -89,6 +89,31 @@ def close_loader_stores(accelerator):
 
 
 class FactSelectionTests(unittest.TestCase):
+    def test_cue_subset_is_applied_before_dedup_and_indices_follow_selected_cues(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "contexts.parquet"
+            rows = context_rows()
+            rows[0]["attribute_texts"][1].append("fluffy dog")
+            write_context(path, rows)
+            self.assertEqual(load_rag_cue_lookup(path, 2, cue_columns=("object_texts",))[7],
+                             ["dog", "red dog", "Dog", "tree"])
+            self.assertEqual(load_rag_cue_lookup(path, 2, cue_columns=("object_texts", "triplet_texts"))[7],
+                             ["dog", "red dog", "Dog", "dog on grass", "tree"])
+            cues, indices = load_rag_cue_lookup(path, 2, return_indices=True,
+                                               cue_columns=("attribute_texts", "triplet_texts"))
+            self.assertEqual(cues[7], ["red dog", "fluffy dog", "dog on grass"])
+            self.assertEqual(indices[7], {"attribute_texts": [0, 1], "triplet_texts": [2]})
+            with patch.dict("os.environ", {"FUSION_CUE_TYPES": "attributes"}):
+                # Shared callers only change when they explicitly pass cue_columns.
+                all_cues, all_indices = load_rag_cue_lookup(path, 2, return_indices=True)
+            self.assertEqual(all_cues[7], ["dog", "red dog", "Dog", "fluffy dog", "dog on grass", "tree"])
+            self.assertEqual(set(all_indices[7]), {"object_texts", "attribute_texts", "triplet_texts"})
+            pq.write_table(pq.read_table(path).drop(["object_texts", "attribute_texts"]), path)
+            self.assertEqual(load_rag_cue_lookup(path, 2, cue_columns=("triplet_texts",))[7], ["dog on grass"])
+            for columns in [(), ("unknown",), ("object_texts", "object_texts")]:
+                with self.subTest(columns=columns), self.assertRaisesRegex(ValueError, "cue_columns"):
+                    load_rag_cue_lookup(path, 2, cue_columns=columns)
+
     def test_sort_select_then_deduplicate_all_three_fields(self):
         with tempfile.TemporaryDirectory() as directory:
             path = Path(directory) / "contexts.parquet"
@@ -189,7 +214,12 @@ class FusionContextSelectionTests(unittest.TestCase):
             default_train = FusionCaptionDataset(frame, vocab, features, path, 6, 2)
             caption_dataset = FusionFeatureDataset(frame, features, path, 2, fusion_context_type="captions")
             train_dataset = FusionCaptionDataset(frame, vocab, features, path, 6, 2, fusion_context_type="captions")
-            for dataset in [original, default, explicit, original_train, default_train, caption_dataset, train_dataset]:
+            subset_dataset = FusionFeatureDataset(frame, features, path, 2,
+                                                  cue_columns=("attribute_texts", "triplet_texts"))
+            caption_subset = FusionFeatureDataset(frame, features, path, 2, fusion_context_type="captions",
+                                                  cue_columns=("attribute_texts",))
+            for dataset in [original, default, explicit, original_train, default_train, caption_dataset,
+                            train_dataset, subset_dataset, caption_subset]:
                 cleanup.callback(close_store, dataset.feature_store)
             for dataset in [default, explicit]:
                 torch.testing.assert_close(dataset[0][0], original[0][0], rtol=0, atol=0)
@@ -200,6 +230,8 @@ class FusionContextSelectionTests(unittest.TestCase):
             self.assertEqual(original_sample[3], default_sample[3])
             visual_inputs, contexts, imgid = caption_dataset[0]
             self.assertEqual(contexts, ["best", "tied"])
+            self.assertEqual(subset_dataset[0][1], ["red dog", "dog on grass"])
+            self.assertEqual(caption_subset[0][1], contexts)
             self.assertEqual(imgid, 7)
             batch = collate_cue_batch([train_dataset[0]])
             self.assertEqual(batch[3], [["best", "tied"]])
@@ -213,6 +245,8 @@ class FusionContextSelectionTests(unittest.TestCase):
                 FusionFeatureDataset(pd.DataFrame({"imgid": [8]}), features, path, 2, fusion_context_type="captions")
             with self.assertRaisesRegex(ValueError, "fusion_context_type"):
                 FusionFeatureDataset(frame, features, path, 2, fusion_context_type="invalid")
+            with self.assertRaisesRegex(ValueError, "No cues selected for imgid=7"):
+                FusionFeatureDataset(frame, features, path, 1, "clip", cue_columns=("attribute_texts",))
 
 
 class FactCacheTests(unittest.TestCase):
@@ -374,6 +408,8 @@ class FactScriptTests(unittest.TestCase):
                 DROPOUT=0., MAX_LENGTH=6, CUE_FUSION_NLAYERS=1, CUE_TEXT_BATCH_SIZE=2,
                 VISUAL_ENCODER_MODEL="test/clip", TEXT_RAG_CAPTION_SORT_BY="itm", TOP_K_CAPTIONS=2,
                 FUSION_CONTEXT_TYPE="cues",
+                FUSION_CUE_TYPES=("objects", "attributes", "triplets"),
+                FUSION_CUE_COLUMNS=("object_texts", "attribute_texts", "triplet_texts"),
                 VOCAB_PATH=vocab_path, BEST_CHECKPOINT_PATH=root / "best.pth", RUN_MODE="fact_test",
             )
             with patch("src.shared.cues.encoder.AutoTokenizer.from_pretrained", return_value=tokenizer), \

@@ -20,7 +20,7 @@ from src.shared.checkpoint_selection import ValidationCider, load_epoch_weights,
 from src.shared.config import (
     SEED,
     BATCH_SIZE, BEAM_SIZE, BEST_CHECKPOINT_PATH, RUN_CHECKPOINT_DIR,
-    CUE_TEXT_BATCH_SIZE, FUSION_CONTEXT_TYPE, MAX_LENGTH, NUM_WORKERS,
+    CUE_TEXT_BATCH_SIZE, FUSION_CONTEXT_TYPE, FUSION_CUE_COLUMNS, FUSION_CUE_TYPES, MAX_LENGTH, NUM_WORKERS,
     VAL_GROUPED_DF_PATH, VAL_I2T_PATH, VAL_VISUAL_FEATURES_PATH,
     TEXT_RAG_CAPTION_SORT_BY, TOP_K_CAPTIONS, VISUAL_ENCODER_MODEL, VOCAB_PATH,
 )
@@ -40,7 +40,7 @@ def main() -> None:
     dataset = RAGFeatureDataset(
         val_df, VAL_VISUAL_FEATURES_PATH, VAL_I2T_PATH,
         TOP_K_CAPTIONS, TEXT_RAG_CAPTION_SORT_BY,
-        fusion_context_type=FUSION_CONTEXT_TYPE,
+        fusion_context_type=FUSION_CONTEXT_TYPE, cue_columns=FUSION_CUE_COLUMNS,
     )
     loader = DataLoader(
         dataset, batch_size=BATCH_SIZE, shuffle=False, num_workers=NUM_WORKERS,
@@ -69,6 +69,7 @@ def main() -> None:
         "beam_size": BEAM_SIZE, "max_length": MAX_LENGTH, "length_penalty": 1.0,
         "caption_sort_by": TEXT_RAG_CAPTION_SORT_BY, "top_k": TOP_K_CAPTIONS,
         "fusion_context_type": FUSION_CONTEXT_TYPE,
+        "fusion_cue_types": list(FUSION_CUE_TYPES) if FUSION_CONTEXT_TYPE == "cues" else None,
     }
     scores_path = RUN_CHECKPOINT_DIR / "checkpoint_scores.json"
     select_best_checkpoint(

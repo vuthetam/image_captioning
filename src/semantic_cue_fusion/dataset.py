@@ -5,7 +5,7 @@ from pathlib import Path
 import pyarrow.parquet as pq
 import torch
 
-from src.shared.cues.dataset import RAGFeatureDataset as CueFeatureDataset
+from src.shared.cues.dataset import CUE_COLUMNS, RAGFeatureDataset as CueFeatureDataset
 from src.shared.dataset import H5FeatureStore, rag_caption_order
 from src.shared.vocabulary import Vocabulary
 
@@ -42,11 +42,12 @@ def load_rag_caption_text_lookup(context_path: str | Path, top_k: int, caption_s
 
 class RAGFeatureDataset(CueFeatureDataset):
     def __init__(self, df, features_path: str | Path, rag_contexts_path: str | Path,
-                 top_k: int, caption_sort_by: str = "itm", fusion_context_type: str = "cues"):
+                 top_k: int, caption_sort_by: str = "itm", fusion_context_type: str = "cues",
+                 cue_columns: tuple[str, ...] = CUE_COLUMNS):
         if fusion_context_type not in {"cues", "captions"}:
             raise ValueError("fusion_context_type must be 'cues' or 'captions'.")
         if fusion_context_type == "cues":
-            super().__init__(df, features_path, rag_contexts_path, top_k, caption_sort_by)
+            super().__init__(df, features_path, rag_contexts_path, top_k, caption_sort_by, cue_columns=cue_columns)
             return
 
         self.dataframe = df.reset_index(drop=True)
@@ -64,8 +65,10 @@ class RAGFeatureDataset(CueFeatureDataset):
 
 class RAGFeatureCaptionDataset(RAGFeatureDataset):
     def __init__(self, df, vocab: Vocabulary, features_path: str | Path, rag_contexts_path: str | Path,
-                 max_length: int, top_k: int, caption_sort_by: str = "itm", fusion_context_type: str = "cues"):
-        super().__init__(df, features_path, rag_contexts_path, top_k, caption_sort_by, fusion_context_type)
+                 max_length: int, top_k: int, caption_sort_by: str = "itm", fusion_context_type: str = "cues",
+                 cue_columns: tuple[str, ...] = CUE_COLUMNS):
+        super().__init__(df, features_path, rag_contexts_path, top_k, caption_sort_by,
+                         fusion_context_type=fusion_context_type, cue_columns=cue_columns)
         self.vocab = vocab
         self.max_length = max_length
 

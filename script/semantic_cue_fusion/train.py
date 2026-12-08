@@ -21,7 +21,8 @@ from src.shared.checkpoint import load_checkpoint, save_checkpoint
 from src.shared.config import (
     SEED,
     BATCH_SIZE, BEST_CHECKPOINT_PATH, DMODEL, DROPOUT, CUE_FUSION_NLAYERS,
-    CUE_TEXT_BATCH_SIZE, FUSION_CONTEXT_TYPE, LAST_CHECKPOINT_PATH, LEARNING_RATE, MAX_GRAD_NORM,
+    CUE_TEXT_BATCH_SIZE, FUSION_CONTEXT_TYPE, FUSION_CUE_COLUMNS, FUSION_CUE_TYPES,
+    LAST_CHECKPOINT_PATH, LEARNING_RATE, MAX_GRAD_NORM,
     MAX_LENGTH, MIN_LR_RATIO, NHEADS, NLAYERS, NUM_EPOCHS, NUM_WORKERS, RUN_MODE,
     TEXT_RAG_CAPTION_SORT_BY, TOP_K_CAPTIONS, TRAIN_DF_PATH, TRAIN_I2T_PATH,
     TRAIN_VISUAL_FEATURES_PATH, VAL_DF_PATH, VAL_I2T_PATH, VAL_VISUAL_FEATURES_PATH,
@@ -43,12 +44,12 @@ def main() -> None:
     train_dataset = RAGFeatureCaptionDataset(
         pd.read_parquet(TRAIN_DF_PATH), vocab, TRAIN_VISUAL_FEATURES_PATH, TRAIN_I2T_PATH,
         MAX_LENGTH, TOP_K_CAPTIONS, TEXT_RAG_CAPTION_SORT_BY,
-        fusion_context_type=FUSION_CONTEXT_TYPE,
+        fusion_context_type=FUSION_CONTEXT_TYPE, cue_columns=FUSION_CUE_COLUMNS,
     )
     val_dataset = RAGFeatureCaptionDataset(
         pd.read_parquet(VAL_DF_PATH), vocab, VAL_VISUAL_FEATURES_PATH, VAL_I2T_PATH,
         MAX_LENGTH, TOP_K_CAPTIONS, TEXT_RAG_CAPTION_SORT_BY,
-        fusion_context_type=FUSION_CONTEXT_TYPE,
+        fusion_context_type=FUSION_CONTEXT_TYPE, cue_columns=FUSION_CUE_COLUMNS,
     )
     train_loader = DataLoader(
         train_dataset, batch_size=BATCH_SIZE, shuffle=True, num_workers=NUM_WORKERS,
@@ -85,6 +86,7 @@ def main() -> None:
     accelerator.print(
         f"Semantic Cue Fusion; run mode={RUN_MODE}; CLIP Text={VISUAL_ENCODER_MODEL}; "
         f"context={FUSION_CONTEXT_TYPE}; "
+        f"cue types={','.join(FUSION_CUE_TYPES) if FUSION_CONTEXT_TYPE == 'cues' else 'n/a'}; "
         f"cue dim={cue_encoder.output_dim}; sort={TEXT_RAG_CAPTION_SORT_BY}; "
         f"top K captions={TOP_K_CAPTIONS}; fusion layers={CUE_FUSION_NLAYERS}; "
         f"cache=lazy CPU RAM per process; feature shape={train_dataset.feature_shape}; "

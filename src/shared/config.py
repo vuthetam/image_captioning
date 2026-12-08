@@ -200,6 +200,17 @@ TEXT_RAG_CAPTION_SORT_BY = os.getenv("TEXT_RAG_CAPTION_SORT_BY", "itm").strip().
 FUSION_CONTEXT_TYPE = os.getenv("FUSION_CONTEXT_TYPE", "cues").strip().lower()
 if FUSION_CONTEXT_TYPE not in {"cues", "captions"}:
     raise ValueError("FUSION_CONTEXT_TYPE must be 'cues' or 'captions'.")
+# Select cue types only for Semantic Cue Fusion; other pipelines keep all columns.
+_fusion_cue_column_by_type = {"objects": "object_texts", "attributes": "attribute_texts", "triplets": "triplet_texts"}
+FUSION_CUE_TYPES = tuple(value.strip().lower() for value in os.getenv(
+    "FUSION_CUE_TYPES", "objects,attributes,triplets",
+).split(","))
+if (not FUSION_CUE_TYPES or len(set(FUSION_CUE_TYPES)) != len(FUSION_CUE_TYPES)
+        or any(value not in _fusion_cue_column_by_type for value in FUSION_CUE_TYPES)):
+    raise ValueError("FUSION_CUE_TYPES must contain unique names from objects,attributes,triplets.")
+# Canonical order keeps cue gathering stable regardless of the order in .env.
+FUSION_CUE_TYPES = tuple(cue_type for cue_type in _fusion_cue_column_by_type if cue_type in FUSION_CUE_TYPES)
+FUSION_CUE_COLUMNS = tuple(_fusion_cue_column_by_type[cue_type] for cue_type in FUSION_CUE_TYPES)
 CTX_TOKENS_PER_CAPTION = int(os.getenv("CTX_TOKENS_PER_CAPTION", "22"))
 MAX_CTX_LENGTH = int(
     os.getenv(

@@ -626,11 +626,36 @@ Model, engine train/eval và hàm generate nhận cờ `include_cls_token` (mặ
 ```dotenv
 RUN_MODE=semantic_cue_fusion_itm_42
 FUSION_CONTEXT_TYPE=cues
+FUSION_CUE_TYPES=objects,attributes,triplets
 TEXT_RAG_CAPTION_SORT_BY=itm
 TOP_K_CAPTIONS=4
 CUE_FUSION_NLAYERS=1
 CUE_TEXT_BATCH_SIZE=128
 ```
+
+### Ablation: chọn loại cues
+
+`FUSION_CUE_TYPES` chỉ áp dụng cho `semantic_cue_fusion` khi `FUSION_CONTEXT_TYPE=cues`.
+Giá trị mặc định `objects,attributes,triplets` giữ đủ ba loại. Ví dụ bỏ attributes:
+
+```dotenv
+RUN_MODE=semantic_cue_fusion_objects_triplets_itm_42
+FUSION_CONTEXT_TYPE=cues
+FUSION_CUE_TYPES=objects,triplets
+```
+
+Config ánh xạ tên sang `object_texts`, `attribute_texts`, `triplet_texts`, luôn gom theo
+thứ tự chuẩn objects → attributes → triplets, không phụ thuộc thứ tự tên trong `.env`.
+Sort và top-k vẫn thực hiện trước khi gom, chuẩn hoá whitespace và loại trùng các cues
+thuộc những loại đã chọn. Tên không hợp lệ, danh sách rỗng hoặc tên lặp sẽ báo lỗi.
+Nếu một ảnh không còn cue nào sau khi lọc, dataset vẫn báo lỗi kèm `imgid`;
+không tự bổ sung objects hoặc bỏ mẫu. Các pipeline khác mặc định vẫn lấy đủ ba loại.
+
+Giữ nguyên lựa chọn trong train, chọn checkpoint và generate. `fusion_cue_types`
+được lưu trong `model_config` của checkpoint từng epoch và training log, đồng thời
+ghi vào báo cáo chọn checkpoint và inference log. Chọn checkpoint/generate kiểm tra
+lựa chọn này với metadata đã lưu. Trong chế độ `captions`, biến bị bỏ qua và metadata
+`fusion_cue_types` là `null`.
 
 ### Ablation: fusion với caption nguyên văn
 

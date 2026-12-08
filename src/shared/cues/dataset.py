@@ -19,13 +19,16 @@ def normalize_cue(text: str) -> str:
 
 
 def load_rag_cue_lookup(context_path: str | Path, top_k: int, caption_sort_by: str = "itm",
-                         return_indices: bool = False):
+                        return_indices: bool = False, cue_columns: tuple[str, ...] = CUE_COLUMNS):
     """Gather deduplicated cues, optionally returning their indices by source column."""
     if top_k < 1:
         raise ValueError("top_k must be positive.")
     if caption_sort_by not in {"clip", "itm"}:
         raise ValueError("caption_sort_by must be 'clip' or 'itm'.")
-    columns = ["imgid", "captions", *CUE_COLUMNS]
+    cue_columns = tuple(cue_columns)
+    if not cue_columns or len(set(cue_columns)) != len(cue_columns) or any(column not in CUE_COLUMNS for column in cue_columns):
+        raise ValueError(f"cue_columns must be a nonempty, unique subset of {CUE_COLUMNS}.")
+    columns = ["imgid", "captions", *cue_columns]
     if caption_sort_by == "itm":
         columns.append("itm_scores")
     missing = set(columns) - set(pq.read_schema(context_path).names)
@@ -41,7 +44,7 @@ def load_rag_cue_lookup(context_path: str | Path, top_k: int, caption_sort_by: s
         captions = row["captions"]
         if not isinstance(captions, list):
             raise ValueError(f"Invalid captions for imgid={imgid}: {context_path}")
-        for column in CUE_COLUMNS:
+        for column in cue_columns:
             groups = row[column]
             if not isinstance(groups, list) or len(groups) != len(captions):
                 raise ValueError(f"{column} must align with captions for imgid={imgid}: {context_path}")
@@ -54,10 +57,10 @@ def load_rag_cue_lookup(context_path: str | Path, top_k: int, caption_sort_by: s
         cues = []
         cue_to_index = {}
         if return_indices:
-            indices_by_column = {column: [] for column in CUE_COLUMNS}
-            seen_indices = {column: set() for column in CUE_COLUMNS}
+            indices_by_column = {column: [] for column in cue_columns}
+            seen_indices = {column: set() for column in cue_columns}
         for caption_index in selected_indices:
-            for column in CUE_COLUMNS:
+            for column in cue_columns:
                 for text in row[column][caption_index]:
                     cue = normalize_cue(text)
                     if not cue:
@@ -82,15 +85,16 @@ class RAGFeatureDataset(Dataset):
     """Return (visual_inputs, cues, imgid); CLIP runs in the main process."""
 
     def __init__(self, df, features_path: str | Path, rag_contexts_path: str | Path,
-                 top_k: int, caption_sort_by: str = "itm", return_indices: bool = False):
+                 top_k: int, caption_sort_by: str = "itm", return_indices: bool = False,
+                 cue_columns: tuple[str, ...] = CUE_COLUMNS):
         self.dataframe = df.reset_index(drop=True)
         self.feature_store = H5FeatureStore(features_path)
         if return_indices:
             self.cue_lookup, self.cue_index_lookup = load_rag_cue_lookup(
-                rag_contexts_path, top_k, caption_sort_by, return_indices=True,
+                rag_contexts_path, top_k, caption_sort_by, return_indices=True, cue_columns=cue_columns,
             )
         else:
-            self.cue_lookup = load_rag_cue_lookup(rag_contexts_path, top_k, caption_sort_by)
+            self.cue_lookup = load_rag_cue_lookup(rag_contexts_path, top_k, caption_sort_by, cue_columns=cue_columns)
         imgids = set(map(int, self.dataframe["imgid"]))
         missing = imgids - self.cue_lookup.keys()
         if missing:
