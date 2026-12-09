@@ -1153,7 +1153,7 @@ Không nạp trực tiếp checkpoint Prefix cũ vào pipeline mới vì có th�
 
 ### Chọn checkpoint bằng validation CIDEr sau khi train
 
-Semantic Cue Fusion, Semantic Cue Fusion Prefix, Semantic Cue Fusion Prefix Segment và Cue Fusion Token Bias có quy trình lưu từng epoch rồi chọn checkpoint
+Baseline, Semantic Cue Fusion, Semantic Cue Fusion Prefix, Semantic Cue Fusion Prefix Segment và Cue Fusion Token Bias có quy trình lưu từng epoch rồi chọn checkpoint
 bằng CIDEr. Đặt `RUN_MODE` riêng cho mỗi pipeline và seed, dùng cùng cấu hình khi
 train, chọn checkpoint và generate test. Script train mới yêu cầu thư mục chưa có
 `epoch_*.pth` để tránh trộn trọng số từ các lần chạy khác nhau.
@@ -1161,6 +1161,22 @@ train, chọn checkpoint và generate test. Script train mới yêu cầu thư m
 Preprocessing tạo cả `val_df.parquet` và `val_grouped_df.parquet`. Grouped validation
 có một dòng cho mỗi ảnh, giữ đủ `all_raws`, `all_tokens` và `cocoid`, cùng schema với
 test. Đường dẫn dùng `VAL_GROUPED_DF_PATH` trong config.
+
+Với Baseline, đặt `RUN_MODE` riêng (ví dụ `baseline_cider_42`), `SEED` và `VOCAB_PATH`
+phù hợp, rồi chạy:
+
+```bash
+accelerate launch script/baseline/train_save_epochs.py
+accelerate launch script/baseline/select_checkpoint.py
+accelerate launch script/baseline/generate_captions.py
+python script/shared/evaluate.py
+```
+
+Baseline dùng nguyên model, patch features (bỏ CLS), engine và beam search hiện có;
+không cần KB, retrieval contexts hoặc CLIP Text encoder. `train_save_epochs.py` ghi
+`training_log.json` tại root; generate ghi `inference_log.json`, gồm tổng thời gian
+sinh và thời gian trung bình mỗi ảnh từ visual features đã trích sẵn. `train.py`
+cũ vẫn dùng val loss và lưu best/last như trước.
 
 ```bash
 python script/shared/preprocess_dfs.py
@@ -1196,7 +1212,7 @@ epoch, train loss, cấu hình model/retrieval, vocabulary và seed. Quy trình 
 validation loss, optimizer/scheduler trong checkpoint và `last_checkpoint.pth`.
 Các file trọng số dùng được để khởi tạo giai đoạn fine-tune hoặc học tăng cường.
 
-Bốn script `train_save_epochs.py` tự ghi `training_log.json` tại root project,
+Các script `train_save_epochs.py` tự ghi `training_log.json` tại root project,
 cùng cấp với `src` và `script`. Mỗi lần train mới tạo lại file log này.
 File chứa seed, cấu hình model/retrieval, optimizer,
 scheduler, batch size, đường dẫn dữ liệu/vocabulary, `captioner_params` (tổng tham số
@@ -1223,17 +1239,19 @@ Chạy lệnh trên từ root project để `training.log` cũng được tạo 
 `tee` vừa hiển thị vừa ghi
 stdout/stderr, gồm cả warnings và lỗi. Có thể thay đường dẫn sau `tee` để lưu file
 ở nơi khác. Khi dùng cell Kaggle, thêm `%%bash` ở đầu cell. Thay tên thư mục script
-để áp dụng cho Prefix, Prefix Segment hoặc Token Bias. Các script `train.py` chọn
+để áp dụng cho Baseline, Prefix, Prefix Segment hoặc Token Bias. Các script `train.py` chọn
 checkpoint bằng val loss giữ nguyên.
 
-Các script `generate_captions.py` của bốn pipeline trên tự ghi `inference_log.json`
+Các script `generate_captions.py` của các pipeline trên tự ghi `inference_log.json`
 tại root project sau khi lưu predictions thành công. Log chứa checkpoint/epoch,
 seed, số ảnh duy nhất, cấu hình generation, GPU/mixed precision,
 `total_generation_seconds` và `seconds_per_image` (tổng thời gian chia số ảnh).
 
 Phạm vi đo là hàm generate với visual features và retrieval contexts có sẵn:
 gồm đọc features theo batch, chuyển dữ liệu, cache/CLIP Text encoding khi cache miss,
-fusion, beam search và gather captions. Không gồm khởi tạo dataset/context/prefix,
+fusion, beam search và gather captions. Baseline chỉ đọc visual features, projection,
+beam search và gather, không có retrieval context hoặc text cache.
+Không gồm khởi tạo dataset/context/prefix,
 tải model/checkpoint, trích đặc trưng ảnh, retrieval/reranking đã làm trước,
 ghi predictions JSON hoặc chấm metrics. Cache bắt đầu rỗng ở mỗi process;
 không chạy warm-up batch, nên thời gian lượt đầu vẫn được tính.

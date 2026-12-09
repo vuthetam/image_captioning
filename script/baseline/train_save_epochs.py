@@ -1,0 +1,125 @@
+"""Train Baseline from scratch and save each epoch for validation-CIDEr selection."""
+
+import sys
+from pathlib import Path
+from time import perf_counter
+
+import pandas as pd
+import torch
+from accelerate import Accelerator
+from torch.utils.data import DataLoader
+
+PROJECT_ROOT = Path(__file__).resolve().parents[2]
+if str(PROJECT_ROOT) not in sys.path:
+    sys.path.insert(0, str(PROJECT_ROOT))
+
+from src.baseline.dataset import FeatureCaptionDataset
+from src.baseline.engine import train_one_epoch
+from src.baseline.models.baseline import BaselineCaptioner
+from src.shared.checkpoint import save_epoch_checkpoint
+from src.shared.config import (
+    BATCH_SIZE, DMODEL, DROPOUT, LEARNING_RATE, MAX_GRAD_NORM, MAX_LENGTH, MIN_LR_RATIO,
+    NHEADS, NLAYERS, NUM_EPOCHS, NUM_WORKERS, RUN_CHECKPOINT_DIR, RUN_MODE, SEED,
+    TRAIN_DF_PATH, TRAIN_VISUAL_FEATURES_PATH, VISUAL_ENCODER_MODEL, VOCAB_PATH,
+    WARMUP_RATIO, WARMUP_START_FACTOR, WEIGHT_DECAY,
+)
+from src.shared.scheduler import create_accelerated_warmup_cosine_scheduler
+from src.shared.training_log import TrainingLog
+from src.shared.utils import (
+    create_seeded_generator, log_reproducibility, seed_worker,
+    setup_reproducibility, trainable_parameters,
+)
+from src.shared.vocabulary import Vocabulary
+
+
+def build_model_config(visual_feature_dim, vocab):
+    model_kwargs = dict(
+        vocab_size=len(vocab), d_model=DMODEL, nheads=NHEADS, nlayers=NLAYERS,
+        dropout=DROPOUT, max_length=MAX_LENGTH, pad_idx=vocab.pad_idx(),
+        visual_feature_dim=visual_feature_dim,
+    )
+    return {
+        "pipeline": "baseline", "seed": SEED, "model_kwargs": model_kwargs,
+        "visual_encoder_model": VISUAL_ENCODER_MODEL, "include_cls_token": False,
+    }
+
+
+def main() -> None:
+    setup_reproducibility(SEED)
+    accelerator = Accelerator()
+    log_reproducibility(accelerator, SEED)
+    if any(RUN_CHECKPOINT_DIR.glob("epoch_*.pth")):
+        raise FileExistsError(f"Epoch checkpoints already exist in {RUN_CHECKPOINT_DIR}. Use a new RUN_MODE.")
+    vocab = Vocabulary.load(VOCAB_PATH)
+    train_dataset = FeatureCaptionDataset(
+        pd.read_parquet(TRAIN_DF_PATH), vocab, TRAIN_VISUAL_FEATURES_PATH, max_length=MAX_LENGTH,
+    )
+    train_loader = DataLoader(
+        train_dataset, batch_size=BATCH_SIZE, shuffle=True, num_workers=NUM_WORKERS,
+        pin_memory=True, drop_last=True, worker_init_fn=seed_worker, generator=create_seeded_generator(SEED),
+    )
+    model_config = build_model_config(train_dataset.feature_shape[-1], vocab)
+    model = BaselineCaptioner(**model_config["model_kwargs"])
+    optimizer = torch.optim.AdamW(trainable_parameters(model), lr=LEARNING_RATE, weight_decay=WEIGHT_DECAY)
+    train_loader = accelerator.prepare(train_loader)
+    lr_schedule = create_accelerated_warmup_cosine_scheduler(
+        optimizer, total_updates=len(train_loader) * NUM_EPOCHS, num_processes=accelerator.num_processes,
+        warmup_ratio=WARMUP_RATIO, warmup_start_factor=WARMUP_START_FACTOR, min_lr_ratio=MIN_LR_RATIO,
+    )
+    model, optimizer, scheduler = accelerator.prepare(model, optimizer, lr_schedule)
+    accelerator.print(
+        f"Baseline; run mode={RUN_MODE}; batch/GPU={BATCH_SIZE}; "
+        f"global batch={BATCH_SIZE * accelerator.num_processes}; "
+        f"captioner params={sum(parameter.numel() for parameter in model.parameters()):,}; "
+        f"trainable params={sum(parameter.numel() for parameter in trainable_parameters(model)):,}"
+    )
+    training_log = TrainingLog(
+        PROJECT_ROOT / "training_log.json",
+        metadata={
+            "run_mode": RUN_MODE, "seed": SEED, "model_config": model_config,
+            "training_config": {
+                "num_epochs": NUM_EPOCHS, "optimizer": "AdamW", "learning_rate": LEARNING_RATE,
+                "weight_decay": WEIGHT_DECAY, "max_grad_norm": MAX_GRAD_NORM,
+                "batch_size_per_gpu": BATCH_SIZE, "global_batch_size": BATCH_SIZE * accelerator.num_processes,
+                "num_workers": NUM_WORKERS, "train_rows": len(train_dataset), "steps_per_epoch": len(train_loader),
+                "scheduler": lr_schedule.schedule_config, "train_df_path": str(TRAIN_DF_PATH),
+                "visual_features_path": str(TRAIN_VISUAL_FEATURES_PATH), "vocab_path": str(VOCAB_PATH),
+            },
+            "runtime": {
+                "python": sys.version, "torch": str(torch.__version__), "cuda": torch.version.cuda,
+                "num_processes": accelerator.num_processes, "mixed_precision": accelerator.mixed_precision,
+                "gpu_name": torch.cuda.get_device_name(accelerator.device) if accelerator.device.type == "cuda" else None,
+                "num_gpus": accelerator.num_processes if accelerator.device.type == "cuda" else 0,
+            },
+            "captioner_params": sum(parameter.numel() for parameter in model.parameters()),
+            "trainable_params": sum(parameter.numel() for parameter in trainable_parameters(model)),
+        },
+        enabled=accelerator.is_main_process,
+    )
+    for epoch in range(NUM_EPOCHS):
+        epoch_started = perf_counter()
+        train_loss = train_one_epoch(
+            model, train_loader, optimizer, vocab.pad_idx(), accelerator, MAX_GRAD_NORM,
+            show_progress=True, scheduler=scheduler,
+        )
+        accelerator.print(
+            f"[Epoch {epoch + 1:02d}/{NUM_EPOCHS}] train loss={train_loss:.4f}; "
+            f"LR={optimizer.param_groups[0]['lr']:.3e}"
+        )
+        if accelerator.is_main_process:
+            checkpoint_path = RUN_CHECKPOINT_DIR / f"epoch_{epoch + 1:02d}.pth"
+            save_epoch_checkpoint(checkpoint_path, model, epoch + 1, train_loss, model_config, vocab, SEED, accelerator)
+            accelerator.print(f"Saved {checkpoint_path}")
+            training_log.record_epoch(
+                epoch=epoch + 1, train_loss=train_loss, learning_rate=optimizer.param_groups[0]["lr"],
+                duration_seconds=perf_counter() - epoch_started,
+            )
+        accelerator.wait_for_everyone()
+    training_log.finish()
+    accelerator.print("BASELINE TRAINING COMPLETE!")
+    accelerator.wait_for_everyone()
+    sys.stdout.flush()
+
+
+if __name__ == "__main__":
+    main()
