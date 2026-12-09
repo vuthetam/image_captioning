@@ -44,7 +44,8 @@ def train_one_epoch(
 
     total_loss = 0.0
     total_tokens = 0
-    iterator = tqdm(dataloader, disable=not show_progress, leave=False, desc="Training Baseline")
+    iterator = tqdm(dataloader, disable=not (show_progress and accelerator.is_local_main_process),
+                    leave=False, desc="Training Baseline", miniters=5)
 
     for batch in iterator:
         visual_inputs, input_ids, attention_mask = batch
@@ -83,7 +84,7 @@ def train_one_epoch(
         total_loss += reduced_loss.item()
         total_tokens += global_tokens.item()
         
-        iterator.set_postfix(loss=total_loss / max(total_tokens, 1))
+        iterator.set_postfix(loss=total_loss / max(total_tokens, 1), refresh=False)
 
     return total_loss / max(total_tokens, 1)
 
@@ -100,7 +101,8 @@ def evaluate_one_epoch(
 
     total_loss = 0.0
     total_tokens = 0
-    iterator = tqdm(dataloader, disable=not show_progress, leave=False, desc="Evaluating Baseline")
+    iterator = tqdm(dataloader, disable=not (show_progress and accelerator.is_local_main_process),
+                    leave=False, desc="Evaluating Baseline", miniters=5)
 
     for batch in iterator:
         visual_inputs, input_ids, attention_mask = batch
@@ -117,7 +119,7 @@ def evaluate_one_epoch(
 
         total_loss += reduced_loss.item()
         total_tokens += global_tokens.item()
-        iterator.set_postfix(loss=total_loss / max(total_tokens, 1))
+        iterator.set_postfix(loss=total_loss / max(total_tokens, 1), refresh=False)
 
     return total_loss / max(total_tokens, 1)
 
