@@ -100,7 +100,9 @@ class CheckpointSelectionTests(unittest.TestCase):
         cue_column_by_type = {"objects": "object_texts", "attributes": "attribute_texts", "triplets": "triplet_texts"}
         cases = [(pipeline, "cues", all_cue_types) for pipeline in model_names]
         cases.extend([("semantic_cue_fusion", "captions", ("objects",)),
-                      ("semantic_cue_fusion", "cues", ("objects", "triplets"))])
+                      ("semantic_cue_fusion", "cues", ("objects", "triplets")),
+                      ("semantic_cue_fusion", "cues", ("triplets",)),
+                      ("semantic_cue_fusion", "cues", ("attributes",))])
         for pipeline, context_type, cue_types in cases:
             with self.subTest(pipeline=pipeline, context_type=context_type, cue_types=cue_types), \
                     tempfile.TemporaryDirectory() as directory, ExitStack() as cleanup:
@@ -112,7 +114,8 @@ class CheckpointSelectionTests(unittest.TestCase):
                                                          ["context.parquet", "features.h5", "train.parquet", "grouped.parquet"]]
                 write_context(context, [
                     dict(imgid=7, captions=["A red dog on grass."], itm_scores=[.9], object_texts=[["dog"]],
-                         attribute_texts=[["red dog"]], triplet_texts=[["dog on grass"]]),
+                         attribute_texts=[[]] if cue_types == ("attributes",) else [["red dog"]],
+                         triplet_texts=[["dog on grass"]]),
                     dict(imgid=8, captions=["A tree."], itm_scores=[.8], object_texts=[["tree"]],
                          attribute_texts=[[]], triplet_texts=[[]]),
                 ])
@@ -170,11 +173,16 @@ class CheckpointSelectionTests(unittest.TestCase):
                     self.assertEqual(checkpoint["model_config"]["fusion_context_type"], context_type)
                     expected_cue_types = list(cue_types) if context_type == "cues" else None
                     self.assertEqual(checkpoint["model_config"]["fusion_cue_types"], expected_cue_types)
-                    expected_texts = {"A red dog on grass.", "A tree."} if context_type == "captions" else {
-                        "dog", "red dog", "dog on grass", "tree",
-                    }
-                    if context_type == "cues" and "attributes" not in cue_types:
-                        expected_texts.remove("red dog")
+                    if context_type == "captions":
+                        expected_texts = {"A red dog on grass.", "A tree."}
+                    else:
+                        expected_texts = set()
+                        if "objects" in cue_types:
+                            expected_texts.update({"dog", "tree"})
+                        if "attributes" in cue_types and cue_types != ("attributes",):
+                            expected_texts.add("red dog")
+                        if "triplets" in cue_types:
+                            expected_texts.add("dog on grass")
                     self.assertEqual({text for call in text_tokenizer.calls for text in call}, expected_texts)
                 training_log_path = root / "training_log.json"
                 self.assertFalse((training["RUN_CHECKPOINT_DIR"] / "training_log.json").exists())

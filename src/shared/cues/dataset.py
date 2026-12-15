@@ -99,9 +99,6 @@ class RAGFeatureDataset(Dataset):
         missing = imgids - self.cue_lookup.keys()
         if missing:
             raise ValueError(f"Missing cue contexts for {len(missing)} images, e.g. imgid={min(missing)}")
-        for imgid in imgids:
-            if not self.cue_lookup[imgid]:
-                raise ValueError(f"No cues selected for imgid={imgid}; each image must have at least one cue.")
 
     @property
     def feature_shape(self):

@@ -215,7 +215,7 @@ class DualAttentionTests(unittest.TestCase):
                    "attr_triplet_cue_mask": torch.tensor([[True, True], [True, False]])}
         with self.assertRaisesRegex(ValueError, "fusion padding"):
             encode_inputs(model, invalid)
-        with self.assertRaisesRegex(ValueError, "at least one valid cue"):
+        with self.assertRaisesRegex(ValueError, "fusion padding"):
             encode_inputs(model, {**values, "cue_attention_mask": torch.zeros_like(values["cue_attention_mask"])})
 
     def test_gate_norms_parallel_queries_raw_mix_and_independent_layers(self):

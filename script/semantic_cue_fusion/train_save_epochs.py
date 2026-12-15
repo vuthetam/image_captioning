@@ -6,6 +6,7 @@ from pathlib import Path
 import pandas as pd
 import torch
 from accelerate import Accelerator
+from accelerate.utils import DistributedDataParallelKwargs
 from torch.utils.data import DataLoader
 
 PROJECT_ROOT = Path(__file__).resolve().parents[2]
@@ -57,7 +58,8 @@ def build_model_config(visual_feature_dim, cue_feature_dim, vocab):
 
 def main() -> None:
     setup_reproducibility(SEED)
-    accelerator = Accelerator()
+    # A batch can bypass cue projection/fusion, so DDP must allow unused parameters.
+    accelerator = Accelerator(kwargs_handlers=[DistributedDataParallelKwargs(find_unused_parameters=True)])
     log_reproducibility(accelerator, SEED)
     if any(RUN_CHECKPOINT_DIR.glob("epoch_*.pth")):
         raise FileExistsError(f"Epoch checkpoints already exist in {RUN_CHECKPOINT_DIR}. Use a new RUN_MODE.")

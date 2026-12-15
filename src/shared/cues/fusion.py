@@ -56,11 +56,8 @@ class SemanticCueFusionEncoder(nn.Module):
             raise ValueError("Cue features and their attention mask must align.")
         if cue_features.size(0) != visual_inputs.size(0):
             raise ValueError("Visual and cue batch sizes must match.")
-        if cue_features.size(1) == 0:
-            raise ValueError("Cue features must contain at least one slot.")
         valid = cue_attention_mask.to(dtype=torch.bool)
-        if not valid.any(dim=1).all():
-            raise ValueError("Each sample must contain at least one valid cue.")
+        has_cues = valid.any(dim=1)
 
         visual_tokens = visual_inputs if include_cls_token else visual_inputs[:, 1:]
         visual_memory = self.visual_projector(
@@ -72,6 +69,17 @@ class SemanticCueFusionEncoder(nn.Module):
         cue_padding_mask = ~valid
         cue_memory = cue_memory.masked_fill(cue_padding_mask.unsqueeze(-1), 0)
         fused_memory = visual_memory
-        for block in self.fusion:
-            fused_memory = block(fused_memory, cue_memory, cue_padding_mask)
+        if has_cues.all():
+            for block in self.fusion:
+                fused_memory = block(fused_memory, cue_memory, cue_padding_mask)
+        elif has_cues.any():
+            # Only samples with real cues enter attention; fully masked rows can produce NaNs.
+            active_indices = has_cues.nonzero(as_tuple=True)[0]
+            active_memory = visual_memory.index_select(0, active_indices)
+            active_cues = cue_memory.index_select(0, active_indices)
+            active_padding_mask = cue_padding_mask.index_select(0, active_indices)
+            for block in self.fusion:
+                active_memory = block(active_memory, active_cues, active_padding_mask)
+            fused_memory = visual_memory.index_copy(0, active_indices, active_memory)
+        # Samples without cues keep the projected visual patches, bypassing every fusion block.
         return fused_memory, cue_memory, cue_padding_mask

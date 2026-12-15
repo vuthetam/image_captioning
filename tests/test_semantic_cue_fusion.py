@@ -18,6 +18,7 @@ from transformers import CLIPTextConfig, CLIPTextModelWithProjection
 from src.shared.cues.dataset import load_rag_cue_lookup, RAGFeatureDataset, collate_cue_batch
 from src.shared.cues.dataset import RAGFeatureCaptionDataset as CueCaptionDataset
 from src.shared.cues.encoder import CachedCLIPCueEncoder
+from src.shared.cues.fusion import SemanticCueFusionEncoder
 from src.semantic_cue_fusion.dataset import (
     RAGFeatureDataset as FusionFeatureDataset,
     RAGFeatureCaptionDataset as FusionCaptionDataset,
@@ -151,8 +152,8 @@ class FactSelectionTests(unittest.TestCase):
                 handle["features"] = torch.randn(2, 4, 6).numpy()
             with self.assertRaisesRegex(ValueError, "Missing cue contexts"):
                 RAGFeatureDataset(pd.DataFrame({"imgid": [99]}), features, path, 2)
-            with self.assertRaisesRegex(ValueError, "No cues selected for imgid=8"):
-                RAGFeatureDataset(pd.DataFrame({"imgid": [8]}), features, path, 2)
+            empty_dataset = RAGFeatureDataset(pd.DataFrame({"imgid": [8]}), features, path, 2)
+            self.assertEqual(empty_dataset.cue_lookup[8], [])
 
 
 class FusionContextSelectionTests(unittest.TestCase):
@@ -245,8 +246,9 @@ class FusionContextSelectionTests(unittest.TestCase):
                 FusionFeatureDataset(pd.DataFrame({"imgid": [8]}), features, path, 2, fusion_context_type="captions")
             with self.assertRaisesRegex(ValueError, "fusion_context_type"):
                 FusionFeatureDataset(frame, features, path, 2, fusion_context_type="invalid")
-            with self.assertRaisesRegex(ValueError, "No cues selected for imgid=7"):
-                FusionFeatureDataset(frame, features, path, 1, "clip", cue_columns=("attribute_texts",))
+            empty_subset = FusionFeatureDataset(frame, features, path, 1, "clip", cue_columns=("attribute_texts",))
+            cleanup.callback(close_store, empty_subset.feature_store)
+            self.assertEqual(empty_subset[0][1], [])
 
 
 class FactCacheTests(unittest.TestCase):
@@ -285,10 +287,14 @@ class FactCacheTests(unittest.TestCase):
         self.assertEqual(tokenizer.calls, [["dog", "red dog"]])
         encoder.encode([["dog"], ["Dog"]])
         self.assertEqual(tokenizer.calls, [["dog", "red dog"], ["Dog"]])
-        for empty_batch in ([], [[]], [["dog"], []]):
-            with self.subTest(empty_batch=empty_batch):
-                with self.assertRaisesRegex(ValueError, "at least one cue"):
-                    encoder.encode(empty_batch)
+        with self.assertRaisesRegex(ValueError, "at least one sample"):
+            encoder.encode([])
+        empty_features, empty_mask = encoder.encode([[]])
+        self.assertEqual(tuple(empty_features.shape), (1, 0, 8))
+        self.assertEqual(tuple(empty_mask.shape), (1, 0))
+        mixed_features, mixed_mask = encoder.encode([["dog"], []])
+        self.assertEqual(mixed_mask.tolist(), [[True], [False]])
+        self.assertEqual(mixed_features[1].count_nonzero().item(), 0)
         self.assertEqual(len(tokenizer.calls), 2)
         self.assertEqual(len(encoder.cache), 3)
         self.assertTrue(all(value.device.type == "cpu" and not value.requires_grad
@@ -348,16 +354,21 @@ class FusionTests(unittest.TestCase):
             other_cues[0, 0] *= -1
             self.assertFalse(torch.allclose(model.encode_memory(visual, other_cues, valid)[0], memory[0]))
 
-    def test_rejects_zero_cue_slots_and_samples_without_valid_cues(self):
-        model = captioner()
+    def test_empty_cues_use_visual_memory_without_entering_attention(self):
+        model = captioner().eval()
         visual = torch.randn(2, 4, 6)
         for valid in (torch.zeros(2, 0, dtype=torch.bool),
                       torch.zeros(2, 1, dtype=torch.bool),
                       torch.tensor([[True, False], [False, False]])):
             with self.subTest(mask_shape=valid.shape, mask=valid.tolist()):
                 cues = torch.zeros(*valid.shape, 8)
-                with self.assertRaisesRegex(ValueError, "at least one"):
-                    model.encode_memory(visual, cues, valid)
+                memory, cue_memory, padding = SemanticCueFusionEncoder.encode_fusion(model, visual, cues, valid)
+                empty_samples = ~valid.any(dim=1)
+                projected_visual = model.visual_projector(visual[:, 1:])
+                torch.testing.assert_close(memory[empty_samples], projected_visual[empty_samples], rtol=0, atol=0)
+                self.assertTrue(torch.isfinite(memory).all())
+                self.assertEqual(cue_memory[empty_samples].count_nonzero().item(), 0)
+                torch.testing.assert_close(padding, ~valid)
 
 
 class FactScriptTests(unittest.TestCase):

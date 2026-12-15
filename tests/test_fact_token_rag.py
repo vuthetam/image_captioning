@@ -97,8 +97,8 @@ class FactTokenDatasetTests(unittest.TestCase):
             self.assertEqual(load_cue_token_context_lookup(context, 1)[7][0][0], "red motorbike")
             values[1]["object_texts"] = [[]]
             write_context(context, values)
-            with self.assertRaisesRegex(ValueError, "No cues selected"):
-                RAGFeatureDataset(pd.DataFrame({"imgid": [8]}), vocabulary(), features, context, 8, 1)
+            empty_dataset = RAGFeatureDataset(pd.DataFrame({"imgid": [8]}), vocabulary(), features, context, 8, 1)
+            self.assertEqual(empty_dataset.cue_lookup[8], [])
 
 
 class FactTokenMemoryTests(unittest.TestCase):

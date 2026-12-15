@@ -643,8 +643,9 @@ memory = LayerNorm(H + Dropout(FFN(H)))
 FFN có chiều ẩn `4 * DMODEL`. Mặc định một block; `CUE_FUSION_NLAYERS` điều chỉnh số block.
 Các block dùng `NHEADS` và `DROPOUT` hiện có. Số token memory bằng số patch ảnh;
 caption tokens và CLS của ảnh retrieval không tham gia memory.
-Cue padding được che trong attention. Mỗi ảnh phải có ít nhất một cue sau khi chọn
-top K caption và khử trùng; nếu không, dataset báo lỗi kèm `imgid`.
+Cue padding được che trong attention. Ảnh không có cue sau khi chọn loại cues,
+top K caption và khử trùng dùng trực tiếp patch ảnh sau visual projector làm memory;
+riêng mẫu đó bỏ qua toàn bộ fusion blocks.
 Model, engine train/eval và hàm generate nhận cờ `include_cls_token` (mặc định `False`)
 để giữ CLS nếu thí nghiệm cần dùng token này.
 
@@ -675,8 +676,17 @@ Config ánh xạ tên sang `object_texts`, `attribute_texts`, `triplet_texts`, l
 thứ tự chuẩn objects → attributes → triplets, không phụ thuộc thứ tự tên trong `.env`.
 Sort và top-k vẫn thực hiện trước khi gom, chuẩn hoá whitespace và loại trùng các cues
 thuộc những loại đã chọn. Tên không hợp lệ, danh sách rỗng hoặc tên lặp sẽ báo lỗi.
-Nếu một ảnh không còn cue nào sau khi lọc, dataset vẫn báo lỗi kèm `imgid`;
-không tự bổ sung objects hoặc bỏ mẫu. Các pipeline khác mặc định vẫn lấy đủ ba loại.
+Nếu một ảnh không còn cue nào sau khi lọc, vẫn giữ mẫu và dùng visual-only memory;
+không thay đổi top-k hay loại cues. Batch có mẫu có/rỗng cues chỉ fusion các mẫu có
+cues; batch rỗng toàn bộ không gọi cue attention. CLIP Text không encode danh sách
+rỗng. Cơ chế này áp dụng cho train, chọn checkpoint và generate offline/online của
+Semantic Cue Fusion. Các thành phần dataset, CLIP Text encoder và fusion trong shared
+xử lý danh sách cues rỗng mặc định, không cần cờ bật/tắt riêng. Thiếu record context,
+sai shape hay chuỗi cue không hợp lệ vẫn báo lỗi.
+
+Hai script train của Semantic Cue Fusion dùng `find_unused_parameters=True` cho DDP
+vì batch không có cues sẽ không dùng tham số cue projector/fusion. Không đổi trọng số,
+tên tham số hoặc kích thước checkpoint; nhánh có cues giữ nguyên cách fusion.
 
 Giữ nguyên lựa chọn trong train, chọn checkpoint và generate. `fusion_cue_types`
 được lưu trong `model_config` của checkpoint từng epoch và training log, đồng thời
@@ -737,6 +747,56 @@ vị trí bị che. Semantic Cue Fusion, Cue Token, Cue Attribute và Cue Fusion
 dùng quy ước này. Việc chuẩn hóa từ mask float không đổi tên/kích thước trọng số,
 nên checkpoint cũ vẫn load được. Để tái lập đúng số liệu cũ, lưu phiên bản code
 đã dùng; sai số số học nhỏ vẫn có thể xuất hiện khi đổi cách biểu diễn mask.
+
+### Sinh caption online từ ảnh gốc, ví dụ Flickr30k
+
+`generate_captions_online.py` dùng checkpoint Semantic Cue Fusion, vocabulary và
+caption KB hiện có. Luồng chạy: đọc ảnh → encode patch ảnh và embedding truy hồi →
+FAISS → sort CLIP hoặc BLIP ITM → lấy top-k → encode cues → fusion → beam search.
+Không cần trích HDF5 hoặc lưu RAG contexts trước. Script generate offline vẫn dùng như cũ.
+
+`OnlineCaptionRetriever` trong `src/shared/retrieval.py` thực hiện truy hồi, sort và
+lấy top-k một lần, trả về các record metadata đã chọn cho từng ảnh. Phần lấy cues/captions,
+chuẩn hoá và dedup nằm riêng trong `src/semantic_cue_fusion/inference_online.py`;
+retriever dùng chung không phụ thuộc loại context hay kiến trúc fusion.
+
+Đặt đường dẫn trong `.env`, ví dụ trên Kaggle:
+
+```dotenv
+FLICKR30K_TEST_DF_PATH=/kaggle/working/artifacts/splits/flickr30k_test_df.parquet
+FLICKR30K_IMAGES_DIR=/kaggle/input/flickr30k-test/images
+RESULT_DIR=/kaggle/working/artifacts/results/flickr30k/semantic_cue_fusion
+```
+
+Giữ `VOCAB_PATH`, cấu hình model, loại context, loại cues, sort và top-k đúng như lúc
+train checkpoint. `I2T_KB_FAISS_INDEX_PATH` và `I2T_KB_METADATA_PATH` vẫn trỏ tới KB
+COCO train; không dựng lại KB từ Flickr30k. `imgid` trùng số giữa hai dataset không
+bị xem là cùng ảnh để loại khỏi kết quả truy hồi. Caption tham chiếu trong test dataframe
+không được dùng khi sinh câu.
+
+```bash
+accelerate launch script/semantic_cue_fusion/generate_captions_online.py
+python script/shared/evaluate.py --skip-chair \
+  --reference-df /kaggle/working/artifacts/splits/flickr30k_test_df.parquet
+```
+
+Đường dẫn đọc trực tiếp từ config: `FLICKR30K_TEST_DF_PATH`, `FLICKR30K_IMAGES_DIR`,
+`BEST_CHECKPOINT_PATH` và `PREDICTIONS_PATH`. Checkpoint nằm tại
+`CHECKPOINTS_DIR/RUN_MODE/best_checkpoint.pth`; predictions nằm trong `RESULT_DIR`.
+Chỉ dùng `--log-path` nếu cần đổi nơi ghi log. Predictions có `imgid`, `caption`,
+và chỉ thêm `cocoid` khi test dataframe có cột đó.
+
+Mặc định **tắt cache cue embeddings** giữa các batch; thêm `--use-cache` để bật
+cache lười trong RAM CPU riêng cho mỗi process. `--no-use-cache` tắt tường minh.
+Chuỗi trùng trong cùng batch vẫn chỉ encode một lần. Cache mặc định của các luồng
+train/generate offline không đổi.
+
+Log mặc định là `inference_log.json` ở root dự án. Thời gian bao gồm đọc/biến đổi ảnh,
+encode ảnh, truy hồi, ITM nếu dùng, encode cues, fusion, beam search và gather kết quả;
+không gồm khởi tạo/load model, load KB, ghi JSON hay chấm metrics. Không warm-up trước
+khi đo; log ghi rõ cache và cấu hình chạy. Phép biến đổi ảnh dùng lại code trích xuất
+hiện có; cả hai encoder ảnh online dùng FP32 trên CUDA và CPU. Fusion/decoder vẫn
+theo cấu hình mixed precision của Accelerate.
 
 ## 10. Semantic Cue Fusion với memory bổ sung cho decoder
 
@@ -823,7 +883,8 @@ python script/shared/evaluate.py
 Cả hai dùng `VISUAL_ENCODER_MODEL` cho CLIP Text đóng băng, projected embedding
 gốc không L2 normalize, loại trùng chuỗi trước encode và cache lười FP32 trong
 RAM CPU riêng từng process như Semantic Cue Fusion. Không thêm ngưỡng hay giới hạn cues.
-Mẫu không có cues báo lỗi; Cue Text RAG cũng báo lỗi nếu context caption rỗng.
+Fusion không có cues dùng patch ảnh sau visual projector; Cue Text RAG vẫn báo lỗi
+nếu context caption rỗng.
 Generate tính memory một lần mỗi batch và truyền cả memory lẫn padding mask
 vào beam search. Dataset/collate vẫn trả tuple.
 
@@ -885,7 +946,7 @@ MAX_CUE_CTX_LENGTH = TOP_K_CAPTIONS * CUE_CTX_TOKENS_PER_CAPTION
 Dataset padding tới giới hạn này và trả mask. Nhánh bổ sung rỗng thì mẫu đó chỉ
 dùng `U`; model không đưa hàng all-padding qua token encoder. Batch có cả mẫu
 có/rỗng sẽ mask toàn bộ phần `T` của mẫu rỗng. Nếu cả batch rỗng thì memory chỉ có `U`.
-Quy tắc fusion không có cues vẫn báo lỗi như Semantic Cue Fusion. Train Accelerate bật
+Nhánh fusion không có cues dùng patch ảnh sau visual projector. Train Accelerate bật
 `find_unused_parameters=True` vì token encoder có thể không được dùng ở một GPU.
 
 Ví dụ `.env`:

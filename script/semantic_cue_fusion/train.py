@@ -6,6 +6,7 @@ from pathlib import Path
 import pandas as pd
 import torch
 from accelerate import Accelerator
+from accelerate.utils import DistributedDataParallelKwargs
 from torch.utils.data import DataLoader
 
 PROJECT_ROOT = Path(__file__).resolve().parents[2]
@@ -38,7 +39,8 @@ from src.shared.vocabulary import Vocabulary
 
 def main() -> None:
     setup_reproducibility(SEED)
-    accelerator = Accelerator()
+    # A batch can bypass cue projection/fusion, so DDP must allow unused parameters.
+    accelerator = Accelerator(kwargs_handlers=[DistributedDataParallelKwargs(find_unused_parameters=True)])
     log_reproducibility(accelerator, SEED)
     vocab = Vocabulary.load(VOCAB_PATH)
     train_dataset = RAGFeatureCaptionDataset(
