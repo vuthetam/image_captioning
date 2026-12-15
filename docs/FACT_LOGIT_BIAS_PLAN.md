@@ -156,7 +156,7 @@ MLP mặc định đã dùng cho biến thể theo fact: `Linear(2D, D) → ReLU
 - `src/shared/vocabulary.py`: `Vocabulary` ánh xạ các tokens có sẵn sang IDs; không có tokenizer raw text riêng. OOV hiện ánh xạ về `<unk>`, vì vậy nhánh bias phải lọc OOV/special IDs rõ ràng.
 - `src/fact_token_rag/dataset.py`: có helper xử lý chữ thường, `-` và nháy ASCII; helper hiện chưa xử lý nháy cong/dấu câu. Đây chỉ là đối chiếu, không cần phụ thuộc pipeline Fact Token RAG.
 - `src/shared/inference.py`: `beam_search()` hiện chỉ truyền memory/memory mask vào decoder. Cần cơ chế truyền dữ liệu bias hoặc beam search riêng cho pipeline mới; không được chỉ thêm bias lúc train rồi generate theo đường cũ.
-- `script/shared/preprocess_dfs.py` dùng cột `tokens` có sẵn từ dữ liệu. Khi triển khai tokenizer facts, kiểm tra cách biểu diễn dấu câu trong vocabulary đang dùng; không giả định `Vocabulary` đã cung cấp tokenizer.
+- `script/shared/preprocess_mscoco.py` dùng cột `tokens` có sẵn từ dữ liệu. Khi triển khai tokenizer facts, kiểm tra cách biểu diễn dấu câu trong vocabulary đang dùng; không giả định `Vocabulary` đã cung cấp tokenizer.
 
 ## 9. Các bước triển khai ở phiên sau
 

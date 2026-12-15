@@ -25,7 +25,7 @@ các ví dụ bên dưới dành cho lần chạy mới.
 ## 1. Chuẩn bị dữ liệu
 
 ```bash
-python script/shared/preprocess_dfs.py
+python script/shared/preprocess_mscoco.py
 ```
 
 Script đọc `dataset_coco.json`, tách dữ liệu thành train/validation/test và tạo:
@@ -36,6 +36,33 @@ Script đọc `dataset_coco.json`, tách dữ liệu thành train/validation/tes
 
 Cả ba split giữ `imgid` nội bộ và bổ sung `cocoid` (COCO image ID) từ JSON gốc.
 Test vẫn có một dòng cho mỗi ảnh, kèm toàn bộ caption tham chiếu.
+
+### Flickr30k: chỉ tạo tập test Karpathy
+
+```bash
+python script/shared/preprocess_flickr30k_test.py --dataset-path D:/workspace/ML/dataset/flickr30k/dataset_flickr30k.json
+```
+
+Script lấy các ảnh có `split == "test"` và ghi mặc định
+`artifacts/splits/flickr30k_test_df.parquet`. Có thể đổi đích bằng `--output-path PATH`;
+không cần thêm biến config. Script không sao chép ảnh.
+
+Mỗi dòng chứa `imgid`, `filepath`, `filename`, `split`, `all_tokens`, `all_raws`.
+Giữ nguyên IDs, thứ tự ảnh, captions và tokens từ JSON; không thêm `cocoid`.
+`filepath` mặc định là chuỗi rỗng vì ảnh Flickr30k có thể nằm trong một thư mục chung.
+File Karpathy Flickr30k có 1.000 ảnh test và 5.000 captions tham chiếu.
+Khi đánh giá, truyền file này qua `evaluate.py --skip-chair --reference-df PATH`.
+
+Để copy riêng các ảnh test từ thư mục ảnh Flickr30k đầy đủ:
+
+```bash
+python script/shared/copy_test_images.py --test-df artifacts/splits/flickr30k_test_df.parquet --images-dir D:/workspace/ML/dataset/flickr30k/images --output-dir D:/workspace/ML/dataset/flickr30k/test_images
+```
+
+Script giữ nguyên nội dung ảnh, copy trực tiếp các file vào thư mục `--output-dir`,
+không tạo thêm thư mục con theo split. Kiểm tra các ảnh nguồn trước khi copy và báo lỗi nếu thiếu.
+`--output-dir` bắt buộc; `--test-df` và `--images-dir` mặc định lấy `TEST_DF_PATH`, `IMAGES_DIR`
+để dùng được cả MSCOCO. `filepath` rỗng hoặc không có cột này thì tìm ảnh trực tiếp trong thư mục nguồn.
 
 ## 2. Tạo vocabulary
 
@@ -1179,7 +1206,7 @@ sinh và thời gian trung bình mỗi ảnh từ visual features đã trích s�
 cũ vẫn dùng val loss và lưu best/last như trước.
 
 ```bash
-python script/shared/preprocess_dfs.py
+python script/shared/preprocess_mscoco.py
 accelerate launch script/semantic_cue_fusion/train_save_epochs.py
 accelerate launch script/semantic_cue_fusion/select_checkpoint.py
 accelerate launch script/semantic_cue_fusion/generate_captions.py
@@ -1318,15 +1345,29 @@ của OPERA, dùng file mới với `--image_id_key cocoid --caption_key caption
 python script/shared/evaluate.py
 ```
 
-Script đọc predictions theo `RUN_MODE`, chạy CHAIR trong
+Mặc định script dùng `TEST_DF_PATH` làm captions tham chiếu, đọc predictions theo `RUN_MODE`, chạy CHAIR trong
 `third_party/opera/chair.py` trước, rồi tính BLEU, METEOR, ROUGE-L, CIDEr và SPICE.
 Chạy tuần tự để giảm mức RAM sử dụng cùng lúc. Chỉ ghép và ghi `metrics.json`
 khi cả hai phần thành công; nếu CHAIR lỗi thì dừng trước bước tính metric captioning.
 CHAIR dùng `cocoid`; các metric captioning tiếp tục dùng `imgid`.
-File predictions phải có `cocoid` trong từng dòng; dùng script ở mục 11
+Khi chấm CHAIR, file predictions phải có `cocoid` trong từng dòng; dùng script ở mục 11
 cho các kết quả cũ chưa có trường này. Sau khi giữ bản sao file gốc, đổi tên
 `predictions_cocoid.json` thành `predictions.json` trong thư mục kết quả tương ứng
 để `evaluate.py` đọc được.
+
+Để chấm Flickr30k hoặc bộ captions tham chiếu khác mà không chạy CHAIR:
+
+```bash
+python script/shared/evaluate.py --skip-chair --reference-df artifacts/splits/flickr30k_test_df.parquet
+```
+
+- `--reference-df PATH`: thay file Parquet tham chiếu, mặc định `TEST_DF_PATH`.
+  File cần có `imgid` và `all_raws` (danh sách captions tham chiếu), IDs khớp với predictions.
+- `--skip-chair`: không chạy CHAIR, không đọc/ghi cache hay `chair_details.json`,
+  và không thêm `CHAIRs`/`CHAIRi` vào `metrics.json`. Predictions chỉ cần `imgid`, `caption`.
+
+Đường dẫn predictions và metrics đầu ra vẫn theo cấu hình hiện tại (`RUN_MODE`/`RESULT_DIR`).
+Các bước chuẩn bị annotations COCO và dữ liệu NLTK cho CHAIR bên dưới chỉ cần khi chấm CHAIR.
 
 Chuẩn bị `captions_train2014.json`, `captions_val2014.json`,
 `instances_train2014.json`, `instances_val2014.json` trong `COCO_ANNOTATIONS_DIR`.

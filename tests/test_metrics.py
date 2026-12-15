@@ -73,15 +73,43 @@ class SpiceSubgroupTests(unittest.TestCase):
             with patch.multiple(evaluate, METRICS_PATH=root / "metrics.json", CHAIR_DETAILS_PATH=chair_details,
                                 CHAIR_CACHE_PATH=root / "chair.pkl", PREDICTIONS_PATH=root / "predictions.json",
                                 TEST_DF_PATH=root / "test.parquet"), \
-                    patch.object(evaluate, "compute_metrics", return_value=result), \
-                    patch.object(evaluate.subprocess, "run"), redirect_stdout(output):
-                evaluate.main()
+                    patch.object(evaluate, "compute_metrics", return_value=result) as compute_metrics, \
+                    patch.object(evaluate.subprocess, "run") as run_chair, redirect_stdout(output):
+                evaluate.main([])
+                compute_metrics.assert_called_once_with(root / "predictions.json", root / "test.parquet")
+                run_chair.assert_called_once()
             saved = json.loads((root / "metrics.json").read_text())
             self.assertEqual(saved["SPICE_Object_Macro_F1"], 1.0)
             self.assertIsNone(saved["SPICE_Attribute_Macro_F1"])
             self.assertIsNone(saved["SPICE_Relation_Macro_F1"])
             self.assertEqual(saved["CHAIRs"], .05)
             self.assertEqual(saved["CHAIRi"], .03)
+            self.assertIn("N/A", output.getvalue())
+
+    def test_custom_references_skip_chair_without_reading_or_creating_chair_files(self):
+        evaluate = importlib.import_module("script.shared.evaluate")
+        result = {"CIDEr": 1.2, "SPICE_Attribute_Macro_F1": None}
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            references_path = root / "flickr30k_test_df.parquet"
+            chair_directory = root / "unused_chair"
+            output = io.StringIO()
+            with patch.multiple(evaluate, METRICS_PATH=root / "metrics.json",
+                                CHAIR_DETAILS_PATH=chair_directory / "chair_details.json",
+                                CHAIR_CACHE_PATH=chair_directory / "chair.pkl",
+                                COCO_ANNOTATIONS_DIR=root / "missing_annotations",
+                                PREDICTIONS_PATH=root / "predictions.json"), \
+                    patch.object(evaluate, "compute_metrics", return_value=result) as compute_metrics, \
+                    patch.object(evaluate.subprocess, "run") as run_chair, redirect_stdout(output):
+                evaluate.main(["--skip-chair", "--reference-df", str(references_path)])
+                compute_metrics.assert_called_once_with(root / "predictions.json", references_path)
+                run_chair.assert_not_called()
+
+            saved = json.loads((root / "metrics.json").read_text())
+            self.assertEqual(saved, result)
+            self.assertFalse(chair_directory.exists())
+            self.assertIn(str(references_path), output.getvalue())
+            self.assertNotIn("Saved CHAIR details", output.getvalue())
             self.assertIn("N/A", output.getvalue())
 
 
