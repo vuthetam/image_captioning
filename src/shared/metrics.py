@@ -1,4 +1,5 @@
 import json
+import math
 from pathlib import Path
 import pandas as pd
 
@@ -56,12 +57,20 @@ def compute_metrics(predictions_path: str | Path, test_df_path: str | Path) -> d
     print("Computing metrics...")
     for scorer, method in scorers:
         print(f" - Computing {method}...")
-        score, _ = scorer.compute_score(gts, res)
+        score, details = scorer.compute_score(gts, res)
         
         if isinstance(method, list):
             for sc, m in zip(score, method):
                 eval_results[m] = sc
         else:
             eval_results[method] = score
+
+        if method == "SPICE":
+            for category in ("Object", "Attribute", "Relation"):
+                image_f1_scores = [image_scores[category]["f"] for image_scores in details]
+                valid_f1_scores = [float(value) for value in image_f1_scores if math.isfinite(value)]
+                # SPICE returns NaN when a semantic category has no tuples.
+                mean_f1 = math.fsum(valid_f1_scores) / len(valid_f1_scores) if valid_f1_scores else None
+                eval_results[f"SPICE_{category}_Macro_F1"] = mean_f1
 
     return eval_results

@@ -48,8 +48,10 @@ def main():
     print("\n" + "=" * 35)
     print(f"  [{RUN_MODE.upper()}] METRICS")
     print("=" * 35)
+    metric_width = max(len(metric) for metric in metrics)
     for metric, score in metrics.items():
-        print(f"  {metric:>10}: {score * 100:.2f}")
+        formatted_score = f"{score * 100:.2f}" if score is not None else "N/A"
+        print(f"  {metric:>{metric_width}}: {formatted_score}")
     print("=" * 35)
 
 

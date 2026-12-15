@@ -1345,9 +1345,16 @@ python -m nltk.downloader punkt_tab averaged_perceptron_tagger_eng wordnet
 
 Kết quả lưu trong `artifacts/results/<RUN_MODE>/`:
 
-- `metrics.json`: các metric hiện có, thêm `CHAIRs` và `CHAIRi`.
+- `metrics.json`: các metric hiện có, thêm `CHAIRs`, `CHAIRi`, `SPICE_Object_Macro_F1`,
+  `SPICE_Attribute_Macro_F1` và `SPICE_Relation_Macro_F1`.
 - `chair_details.json`: đầu ra evaluator OPERA, gồm điểm tổng, Recall,
   danh sách đối tượng và đối tượng hallucinate của từng caption.
+
+Ba điểm F1 thành phần được lấy từ chính lượt chạy SPICE, không chạy parser thêm lần nữa.
+Mỗi điểm là trung bình F1 trên các ảnh có giá trị hữu hạn ở nhóm tương ứng; bỏ qua
+giá trị `NaN` mà SPICE trả về khi không có tuple để chấm. Nếu toàn bộ nhóm không có
+điểm hợp lệ, JSON lưu `null` và console/notebook hiển thị `N/A`. Điểm JSON giữ
+thang 0–1; khi hiển thị được nhân 100 như SPICE tổng.
 
 CHAIRs/CHAIRi càng thấp càng tốt. JSON lưu tỷ lệ gốc; console hiển thị ×100
 như các metric hiện có. Evaluator giữ nguyên cách tính của file OPERA đã tải.
