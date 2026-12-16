@@ -18,11 +18,10 @@ from torch import nn
 from torch.nn.parallel import DistributedDataParallel
 from torch.utils.data import DataLoader
 
-from src.semantic_cue_fusion.dataset import RAGFeatureCaptionDataset
 from src.semantic_cue_fusion.engine_rag import _step
 from src.semantic_cue_fusion.inference_online import generate_captions_online
 from src.semantic_cue_fusion.inference_rag import generate_captions
-from src.shared.cues.dataset import collate_cue_batch
+from src.shared.cues.dataset import RAGFeatureCaptionDataset, collate_cue_batch
 from src.shared.cues.encoder import CachedCLIPCueEncoder
 from src.shared.inference import beam_search
 from src.shared.vocabulary import Vocabulary

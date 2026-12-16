@@ -22,10 +22,8 @@ from torchvision import transforms
 from transformers import CLIPVisionConfig, CLIPVisionModel
 
 from script.semantic_cue_fusion import generate_captions_online as script
-from src.semantic_cue_fusion.inference_online import select_contexts
-from src.semantic_cue_fusion.dataset import load_rag_caption_text_lookup
 from src.semantic_cue_fusion.models import SemanticCueFusionCaptioner
-from src.shared.cues.dataset import CUE_COLUMNS, load_rag_cue_lookup
+from src.shared.cues.dataset import CUE_COLUMNS, load_rag_cue_lookup, load_rag_context_lookup, select_contexts
 from src.shared.cues.encoder import CachedCLIPCueEncoder
 from src.shared.encoder import create_clip_transform
 from src.shared.inference import beam_search
@@ -104,8 +102,13 @@ class OnlineInferenceTests(unittest.TestCase):
                     offline = load_rag_cue_lookup(path, 2, sort_by, cue_columns=columns)[7]
                     self.assertEqual(online, offline)
                 online = select_contexts(selected_records, fusion_context_type="captions")
-                offline = load_rag_caption_text_lookup(path, 2, sort_by)[7]
+                offline = load_rag_context_lookup(path, 2, sort_by, fusion_context_type="captions")[7]
                 self.assertEqual(online, offline)
+                expected_cues = load_rag_cue_lookup(path, 2, sort_by)[7]
+                for context_type in ("cues,captions", "captions,cues"):
+                    combined = select_contexts(selected_records, fusion_context_type=context_type)
+                    self.assertEqual(combined, expected_cues + offline)
+                    self.assertEqual(combined, load_rag_context_lookup(path, 2, sort_by, context_type)[7])
             self.assertEqual(select_contexts([dict(object_texts=[], attribute_texts=[], triplet_texts=[])]), [])
 
     def test_real_faiss_retrieval_itm_order_and_cross_dataset_id_collision(self):
@@ -144,7 +147,8 @@ class OnlineInferenceTests(unittest.TestCase):
     def test_one_batch_script_from_jpegs_to_predictions_and_timing_log(self):
         cases = [("clip", "cues", False, "flickr30k"), ("itm", "cues", True, "flickr30k"),
                  ("itm", "captions", False, "flickr30k"), ("clip", "cues", False, "mscoco"),
-                 ("itm", "cues", False, "mscoco")]
+                 ("itm", "cues", False, "mscoco"), ("clip", "cues,captions", False, "flickr30k"),
+                 ("itm", "cues,captions", True, "mscoco")]
         for sort_by, context_type, use_cache, dataset_name in cases:
             with self.subTest(sort_by=sort_by, context_type=context_type, use_cache=use_cache, dataset=dataset_name), \
                     tempfile.TemporaryDirectory() as directory, ExitStack() as patches:
@@ -172,7 +176,7 @@ class OnlineInferenceTests(unittest.TestCase):
                 checkpoint_path = root / "checkpoint.pth"
                 torch.save(dict(model_state_dict=model.state_dict(), epoch=4, vocab_state=vocab.to_state(),
                                 model_config=dict(pipeline="semantic_cue_fusion", model_kwargs=model_kwargs,
-                                                  fusion_context_type=context_type, fusion_cue_types=list(("objects", "attributes", "triplets")) if context_type == "cues" else None)), checkpoint_path)
+                                                  fusion_context_type=context_type, fusion_cue_types=list(("objects", "attributes", "triplets")) if context_type != "captions" else None)), checkpoint_path)
                 visual = CLIPVisionModel(CLIPVisionConfig(hidden_size=8, intermediate_size=16,
                                                          num_hidden_layers=1, num_attention_heads=2,
                                                          image_size=224, patch_size=112)).eval()
@@ -228,6 +232,9 @@ class OnlineInferenceTests(unittest.TestCase):
                 self.assertEqual(log["generation_config"]["use_cache"], use_cache)
                 self.assertEqual(log["generation_config"]["num_workers"], 0)
                 self.assertEqual(log["generation_config"]["image_encoding_precision"], "fp32")
+                self.assertEqual(log["generation_config"]["fusion_context_type"], context_type)
+                self.assertEqual(log["generation_config"]["fusion_cue_types"],
+                                 ["objects", "attributes", "triplets"] if context_type != "captions" else None)
                 self.assertEqual(log["num_images"], 2)
                 self.assertGreater(log["total_generation_seconds"], 0)
                 self.assertAlmostEqual(log["seconds_per_image"], log["total_generation_seconds"] / 2)

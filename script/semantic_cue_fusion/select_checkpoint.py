@@ -10,8 +10,7 @@ PROJECT_ROOT = Path(__file__).resolve().parents[2]
 if str(PROJECT_ROOT) not in sys.path:
     sys.path.insert(0, str(PROJECT_ROOT))
 
-from src.semantic_cue_fusion.dataset import RAGFeatureDataset
-from src.shared.cues.dataset import collate_cue_batch
+from src.shared.cues.dataset import RAGFeatureDataset, collate_cue_batch
 from src.shared.cues.encoder import CachedCLIPCueEncoder
 from src.semantic_cue_fusion.inference_rag import generate_captions
 from src.semantic_cue_fusion.models import SemanticCueFusionCaptioner
@@ -69,7 +68,7 @@ def main() -> None:
         "beam_size": BEAM_SIZE, "max_length": MAX_LENGTH, "length_penalty": 1.0,
         "caption_sort_by": TEXT_RAG_CAPTION_SORT_BY, "top_k": TOP_K_CAPTIONS,
         "fusion_context_type": FUSION_CONTEXT_TYPE,
-        "fusion_cue_types": list(FUSION_CUE_TYPES) if FUSION_CONTEXT_TYPE == "cues" else None,
+        "fusion_cue_types": list(FUSION_CUE_TYPES) if FUSION_CONTEXT_TYPE != "captions" else None,
     }
     scores_path = RUN_CHECKPOINT_DIR / "checkpoint_scores.json"
     select_best_checkpoint(

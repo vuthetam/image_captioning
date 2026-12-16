@@ -3,7 +3,7 @@
 import torch
 from tqdm.auto import tqdm
 
-from src.shared.cues.dataset import CUE_COLUMNS, normalize_cue
+from src.shared.cues.dataset import CUE_COLUMNS, select_contexts
 from src.shared.inference import beam_search
 
 
@@ -18,33 +18,6 @@ class OnlineImageTransform:
         visual_pixels = self.visual_transform(image)
         retrieval_pixels = self.retrieval_transform(image)
         return {"visual_pixels": visual_pixels, "retrieval_pixels": retrieval_pixels}
-
-
-def select_contexts(records, fusion_context_type="cues", cue_columns=CUE_COLUMNS):
-    """Extract contexts from already selected records, preserving their order."""
-    if not records:
-        raise ValueError("At least one retrieved caption record is required.")
-    if fusion_context_type not in {"cues", "captions"}:
-        raise ValueError("fusion_context_type must be 'cues' or 'captions'.")
-    if not cue_columns or len(set(cue_columns)) != len(cue_columns) or any(column not in CUE_COLUMNS for column in cue_columns):
-        raise ValueError("cue_columns must be a nonempty, unique subset of CUE_COLUMNS.")
-
-    if fusion_context_type == "captions":
-        contexts = [record["caption"] for record in records]
-        if any(not isinstance(caption, str) or not caption.strip() for caption in contexts):
-            raise ValueError("Retrieved captions must be nonempty strings.")
-        return contexts
-
-    contexts = []
-    seen = set()
-    for record in records:
-        for column in cue_columns:
-            for text in record[column]:
-                cue = normalize_cue(text)
-                if cue and cue not in seen:
-                    seen.add(cue)
-                    contexts.append(cue)
-    return contexts
 
 
 @torch.no_grad()

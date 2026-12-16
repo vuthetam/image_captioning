@@ -46,7 +46,7 @@ class FactAttributeTests(unittest.TestCase):
             dataset = RAGFeatureDataset(frame, vocabulary(), features, context, 8, 1, "itm")
             token_dataset = FactTokenDataset(frame, vocabulary(), features, context, 8, 1, "itm")
             try:
-                self.assertEqual(dataset.cue_lookup, token_dataset.cue_lookup)
+                self.assertEqual(dataset.context_lookup, token_dataset.context_lookup)
                 visual, cues, ids, mask, imgid = dataset[0]
                 self.assertEqual(imgid, 7)
                 self.assertEqual(cues, ["dog", "red dog", "dog on grass"])

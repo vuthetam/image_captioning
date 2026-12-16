@@ -13,8 +13,7 @@ PROJECT_ROOT = Path(__file__).resolve().parents[2]
 if str(PROJECT_ROOT) not in sys.path:
     sys.path.insert(0, str(PROJECT_ROOT))
 
-from src.semantic_cue_fusion.dataset import RAGFeatureDataset
-from src.shared.cues.dataset import collate_cue_batch
+from src.shared.cues.dataset import RAGFeatureDataset, collate_cue_batch
 from src.shared.cues.encoder import CachedCLIPCueEncoder
 from src.semantic_cue_fusion.inference_rag import generate_captions
 from src.semantic_cue_fusion.models import SemanticCueFusionCaptioner
@@ -63,12 +62,12 @@ def main() -> None:
     if saved_context_type is not None and saved_context_type != FUSION_CONTEXT_TYPE:
         raise ValueError("FUSION_CONTEXT_TYPE differs from the checkpoint's training configuration.")
     saved_cue_types = saved_model_config.get("fusion_cue_types")
-    if FUSION_CONTEXT_TYPE == "cues" and saved_cue_types is not None and saved_cue_types != list(FUSION_CUE_TYPES):
+    if FUSION_CONTEXT_TYPE != "captions" and saved_cue_types is not None and saved_cue_types != list(FUSION_CUE_TYPES):
         raise ValueError("FUSION_CUE_TYPES differs from the checkpoint's training configuration.")
     accelerator.print(
         f"Semantic Cue Fusion; run mode={RUN_MODE}; epoch={epoch}; CLIP Text={VISUAL_ENCODER_MODEL}; "
         f"context={FUSION_CONTEXT_TYPE}; "
-        f"cue types={','.join(FUSION_CUE_TYPES) if FUSION_CONTEXT_TYPE == 'cues' else 'n/a'}; "
+        f"cue types={','.join(FUSION_CUE_TYPES) if FUSION_CONTEXT_TYPE != 'captions' else 'n/a'}; "
         f"sort={TEXT_RAG_CAPTION_SORT_BY}; top K captions={TOP_K_CAPTIONS}; "
         f"fusion layers={CUE_FUSION_NLAYERS}; cache=lazy CPU RAM per process"
     )
@@ -105,7 +104,7 @@ def main() -> None:
                     "beam_size": BEAM_SIZE, "max_length": MAX_LENGTH, "length_penalty": 1.0,
                     "top_k": TOP_K_CAPTIONS, "caption_sort_by": TEXT_RAG_CAPTION_SORT_BY,
                     "fusion_context_type": FUSION_CONTEXT_TYPE,
-                    "fusion_cue_types": list(FUSION_CUE_TYPES) if FUSION_CONTEXT_TYPE == "cues" else None,
+                    "fusion_cue_types": list(FUSION_CUE_TYPES) if FUSION_CONTEXT_TYPE != "captions" else None,
                     "fusion_layers": CUE_FUSION_NLAYERS, "cue_text_batch_size": CUE_TEXT_BATCH_SIZE,
                 },
                 "runtime": {

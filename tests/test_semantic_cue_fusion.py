@@ -15,15 +15,12 @@ import pyarrow.parquet as pq
 import torch
 from transformers import CLIPTextConfig, CLIPTextModelWithProjection
 
-from src.shared.cues.dataset import load_rag_cue_lookup, RAGFeatureDataset, collate_cue_batch
-from src.shared.cues.dataset import RAGFeatureCaptionDataset as CueCaptionDataset
+from src.shared.cues.dataset import (
+    RAGFeatureDataset, RAGFeatureCaptionDataset, collate_cue_batch,
+    load_rag_cue_lookup, load_rag_context_lookup,
+)
 from src.shared.cues.encoder import CachedCLIPCueEncoder
 from src.shared.cues.fusion import SemanticCueFusionEncoder
-from src.semantic_cue_fusion.dataset import (
-    RAGFeatureDataset as FusionFeatureDataset,
-    RAGFeatureCaptionDataset as FusionCaptionDataset,
-    load_rag_caption_text_lookup,
-)
 from src.semantic_cue_fusion.models import SemanticCueFusionCaptioner
 from src.shared.vocabulary import Vocabulary
 from src.shared.inference import beam_search
@@ -153,10 +150,38 @@ class FactSelectionTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "Missing cue contexts"):
                 RAGFeatureDataset(pd.DataFrame({"imgid": [99]}), features, path, 2)
             empty_dataset = RAGFeatureDataset(pd.DataFrame({"imgid": [8]}), features, path, 2)
-            self.assertEqual(empty_dataset.cue_lookup[8], [])
+            self.assertEqual(empty_dataset.context_lookup[8], [])
 
 
 class FusionContextSelectionTests(unittest.TestCase):
+    def test_combined_context_uses_same_selected_captions_and_keeps_caption_slots(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "contexts.parquet"
+            rows = context_rows()
+            write_context(path, rows)
+            for sort in ("clip", "itm"):
+                cues = load_rag_cue_lookup(path, 2, sort, cue_columns=("attribute_texts", "triplet_texts"))[7]
+                captions = load_rag_context_lookup(path, 2, sort, fusion_context_type="captions")[7]
+                for context_type in ("cues,captions", "captions,cues"):
+                    with self.subTest(sort=sort, context_type=context_type):
+                        combined = load_rag_context_lookup(path, 2, sort, context_type,
+                                                           cue_columns=("attribute_texts", "triplet_texts"))
+                        self.assertEqual(combined[7], cues + captions)
+                        self.assertEqual(combined[8], [])
+            rows[0]["captions"][1:] = ["red dog", "red dog"]
+            write_context(path, rows)
+            self.assertEqual(load_rag_context_lookup(path, 2, "itm", "cues,captions",
+                                                     cue_columns=("attribute_texts",))[7],
+                             ["red dog", "red dog", "red dog"])
+            rows[0]["attribute_texts"] = [[], [], []]
+            write_context(path, rows)
+            self.assertEqual(load_rag_context_lookup(path, 2, "itm", "cues,captions",
+                                                     cue_columns=("attribute_texts",))[7], ["red dog", "red dog"])
+            rows[0]["attribute_texts"] = [[]]
+            write_context(path, rows)
+            with self.assertRaisesRegex(ValueError, "aligned"):
+                load_rag_context_lookup(path, 2, "itm", "cues,captions", cue_columns=("attribute_texts",))
+
     def test_whole_captions_follow_same_sort_and_top_k_without_cue_columns(self):
         with tempfile.TemporaryDirectory() as directory:
             path = Path(directory) / "contexts.parquet"
@@ -165,14 +190,14 @@ class FusionContextSelectionTests(unittest.TestCase):
                 dict(imgid=7, captions=captions, itm_scores=[.1, .9, .9]),
             ]), path)
             before = path.read_bytes()
-            self.assertEqual(load_rag_caption_text_lookup(path, 2, "itm")[7], captions[1:])
-            self.assertEqual(load_rag_caption_text_lookup(path, 2, "clip")[7], captions[:2])
-            self.assertEqual(load_rag_caption_text_lookup(path, 10, "itm")[7], [*captions[1:], captions[0]])
+            self.assertEqual(load_rag_context_lookup(path, 2, "itm", "captions")[7], captions[1:])
+            self.assertEqual(load_rag_context_lookup(path, 2, "clip", "captions")[7], captions[:2])
+            self.assertEqual(load_rag_context_lookup(path, 10, "itm", "captions")[7], [*captions[1:], captions[0]])
             self.assertEqual(path.read_bytes(), before)
             pq.write_table(pq.read_table(path).drop(["itm_scores"]), path)
-            self.assertEqual(load_rag_caption_text_lookup(path, 1, "clip")[7], captions[:1])
+            self.assertEqual(load_rag_context_lookup(path, 1, "clip", "captions")[7], captions[:1])
             with self.assertRaisesRegex(ValueError, "Missing caption context columns"):
-                load_rag_caption_text_lookup(path, 1, "itm")
+                load_rag_context_lookup(path, 1, "itm", "captions")
 
     def test_invalid_caption_contexts_are_rejected(self):
         with tempfile.TemporaryDirectory() as directory:
@@ -188,12 +213,12 @@ class FusionContextSelectionTests(unittest.TestCase):
                 with self.subTest(rows=rows):
                     pq.write_table(pa.Table.from_pylist(rows), path)
                     with self.assertRaises(ValueError):
-                        load_rag_caption_text_lookup(path, 1, "itm")
+                        load_rag_context_lookup(path, 1, "itm", "captions")
             for top_k, sort in [(0, "itm"), (1, "unknown")]:
                 with self.subTest(top_k=top_k, sort=sort), self.assertRaises(ValueError):
-                    load_rag_caption_text_lookup(path, top_k, sort)
+                    load_rag_context_lookup(path, top_k, sort)
 
-    def test_default_cue_dataset_is_identical_and_caption_targets_stay_unchanged(self):
+    def test_shared_dataset_supports_all_sources_and_preserves_caption_targets(self):
         def close_store(store):
             if store._h5_file is not None:
                 store._h5_file.close()
@@ -208,27 +233,23 @@ class FusionContextSelectionTests(unittest.TestCase):
             frame = pd.DataFrame({"imgid": [7], "tokens": [["dog"]]})
             vocab = Vocabulary(freq_threshold=1)
             vocab.build_vocabulary(frame["tokens"])
-            original = RAGFeatureDataset(frame, features, path, 2)
-            default = FusionFeatureDataset(frame, features, path, 2)
-            explicit = FusionFeatureDataset(frame, features, path, 2, fusion_context_type="cues")
-            original_train = CueCaptionDataset(frame, vocab, features, path, 6, 2)
-            default_train = FusionCaptionDataset(frame, vocab, features, path, 6, 2)
-            caption_dataset = FusionFeatureDataset(frame, features, path, 2, fusion_context_type="captions")
-            train_dataset = FusionCaptionDataset(frame, vocab, features, path, 6, 2, fusion_context_type="captions")
-            subset_dataset = FusionFeatureDataset(frame, features, path, 2,
+            default = RAGFeatureDataset(frame, features, path, 2)
+            explicit = RAGFeatureDataset(frame, features, path, 2, fusion_context_type="cues")
+            default_train = RAGFeatureCaptionDataset(frame, vocab, features, path, 6, 2)
+            caption_dataset = RAGFeatureDataset(frame, features, path, 2, fusion_context_type="captions")
+            train_dataset = RAGFeatureCaptionDataset(frame, vocab, features, path, 6, 2, fusion_context_type="captions")
+            combined_dataset = RAGFeatureCaptionDataset(frame, vocab, features, path, 6, 2,
+                                                     fusion_context_type="captions,cues")
+            subset_dataset = RAGFeatureDataset(frame, features, path, 2,
                                                   cue_columns=("attribute_texts", "triplet_texts"))
-            caption_subset = FusionFeatureDataset(frame, features, path, 2, fusion_context_type="captions",
+            caption_subset = RAGFeatureDataset(frame, features, path, 2, fusion_context_type="captions",
                                                   cue_columns=("attribute_texts",))
-            for dataset in [original, default, explicit, original_train, default_train, caption_dataset,
-                            train_dataset, subset_dataset, caption_subset]:
+            for dataset in [default, explicit, default_train, caption_dataset, train_dataset,
+                            combined_dataset, subset_dataset, caption_subset]:
                 cleanup.callback(close_store, dataset.feature_store)
+            expected_cues = ["dog", "red dog", "Dog", "dog on grass", "tree"]
             for dataset in [default, explicit]:
-                torch.testing.assert_close(dataset[0][0], original[0][0], rtol=0, atol=0)
-                self.assertEqual(dataset[0][1:], original[0][1:])
-            original_sample, default_sample = original_train[0], default_train[0]
-            for original_tensor, default_tensor in zip(original_sample[:3], default_sample[:3]):
-                torch.testing.assert_close(original_tensor, default_tensor, rtol=0, atol=0)
-            self.assertEqual(original_sample[3], default_sample[3])
+                self.assertEqual(dataset[0][1:], (expected_cues, 7))
             visual_inputs, contexts, imgid = caption_dataset[0]
             self.assertEqual(contexts, ["best", "tied"])
             self.assertEqual(subset_dataset[0][1], ["red dog", "dog on grass"])
@@ -240,13 +261,20 @@ class FusionContextSelectionTests(unittest.TestCase):
             self.assertEqual(batch[1].tolist(), [expected_ids])
             self.assertEqual(batch[2].tolist(), [expected_mask])
             torch.testing.assert_close(batch[0][0], visual_inputs, rtol=0, atol=0)
+            for dataset in (default_train, train_dataset, combined_dataset):
+                sample = dataset[0]
+                self.assertEqual(sample[1].tolist(), expected_ids)
+                self.assertEqual(sample[2].tolist(), expected_mask)
+                torch.testing.assert_close(sample[0], visual_inputs, rtol=0, atol=0)
+            self.assertEqual(default_train[0][3], expected_cues)
+            self.assertEqual(combined_dataset[0][3], expected_cues + contexts)
             with self.assertRaisesRegex(ValueError, "Missing caption contexts"):
-                FusionFeatureDataset(pd.DataFrame({"imgid": [99]}), features, path, 2, fusion_context_type="captions")
+                RAGFeatureDataset(pd.DataFrame({"imgid": [99]}), features, path, 2, fusion_context_type="captions")
             with self.assertRaisesRegex(ValueError, "No captions selected"):
-                FusionFeatureDataset(pd.DataFrame({"imgid": [8]}), features, path, 2, fusion_context_type="captions")
+                RAGFeatureDataset(pd.DataFrame({"imgid": [8]}), features, path, 2, fusion_context_type="captions")
             with self.assertRaisesRegex(ValueError, "fusion_context_type"):
-                FusionFeatureDataset(frame, features, path, 2, fusion_context_type="invalid")
-            empty_subset = FusionFeatureDataset(frame, features, path, 1, "clip", cue_columns=("attribute_texts",))
+                RAGFeatureDataset(frame, features, path, 2, fusion_context_type="invalid")
+            empty_subset = RAGFeatureDataset(frame, features, path, 1, "clip", cue_columns=("attribute_texts",))
             cleanup.callback(close_store, empty_subset.feature_store)
             self.assertEqual(empty_subset[0][1], [])
 

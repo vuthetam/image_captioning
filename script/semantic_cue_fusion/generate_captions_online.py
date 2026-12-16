@@ -72,7 +72,7 @@ def main(argv=None):
             VISUAL_ENCODER_MODEL, accelerator.device, CUE_TEXT_BATCH_SIZE, use_cache=args.use_cache,
         )
         itm_scorer = BlipITMScorer(BLIP_ITM_MODEL_ID, accelerator.device) if TEXT_RAG_CAPTION_SORT_BY == "itm" else None
-    metadata_columns = ["caption", *FUSION_CUE_COLUMNS] if FUSION_CONTEXT_TYPE == "cues" else ["caption"]
+    metadata_columns = ["caption", *FUSION_CUE_COLUMNS] if FUSION_CONTEXT_TYPE != "captions" else ["caption"]
     retriever = OnlineCaptionRetriever(
         I2T_KB_FAISS_INDEX_PATH, I2T_KB_METADATA_PATH, I2T_RETRIEVAL_TOP_K, TOP_K_CAPTIONS,
         TEXT_RAG_CAPTION_SORT_BY, itm_scorer=itm_scorer,
@@ -93,7 +93,7 @@ def main(argv=None):
         pipeline="semantic_cue_fusion", model_kwargs=model_kwargs,
         visual_encoder_model=VISUAL_ENCODER_MODEL, retrieval_model=RETRIEVAL_OPENCLIP_MODEL_ID,
         fusion_context_type=FUSION_CONTEXT_TYPE,
-        fusion_cue_types=list(FUSION_CUE_TYPES) if FUSION_CONTEXT_TYPE == "cues" else None,
+        fusion_cue_types=list(FUSION_CUE_TYPES) if FUSION_CONTEXT_TYPE != "captions" else None,
         top_k=TOP_K_CAPTIONS, caption_sort_by=TEXT_RAG_CAPTION_SORT_BY, include_cls_token=False,
     )
     saved_config = metadata.get("model_config", {})
@@ -116,6 +116,7 @@ def main(argv=None):
     accelerator.print(
         f"Semantic Cue Fusion online; seed={SEED}; epoch={epoch}; images={len(test_df)}; "
         f"context={FUSION_CONTEXT_TYPE}; sort={TEXT_RAG_CAPTION_SORT_BY}; "
+        f"cue columns={','.join(FUSION_CUE_COLUMNS) if FUSION_CONTEXT_TYPE != 'captions' else 'n/a'}; "
         f"candidates={I2T_RETRIEVAL_TOP_K}; top K={TOP_K_CAPTIONS}; use_cache={args.use_cache}"
     )
     timer = InferenceTimer(accelerator)
@@ -154,7 +155,8 @@ def main(argv=None):
                     "beam_size": BEAM_SIZE, "max_length": MAX_LENGTH, "length_penalty": 1.0,
                     "candidate_top_k": I2T_RETRIEVAL_TOP_K, "top_k": TOP_K_CAPTIONS,
                     "caption_sort_by": TEXT_RAG_CAPTION_SORT_BY, "fusion_context_type": FUSION_CONTEXT_TYPE,
-                    "fusion_cue_types": list(FUSION_CUE_TYPES) if FUSION_CONTEXT_TYPE == "cues" else None,
+                    "fusion_cue_types": list(FUSION_CUE_TYPES) if FUSION_CONTEXT_TYPE != "captions" else None,
+                    "fusion_cue_columns": list(FUSION_CUE_COLUMNS) if FUSION_CONTEXT_TYPE != "captions" else None,
                     "fusion_layers": CUE_FUSION_NLAYERS, "cue_text_batch_size": CUE_TEXT_BATCH_SIZE,
                     "itm_image_batch_size": BLIP_ITM_IMAGE_BATCH_SIZE, "include_cls_token": False,
                     "use_cache": args.use_cache, "image_encoding_precision": "fp32",

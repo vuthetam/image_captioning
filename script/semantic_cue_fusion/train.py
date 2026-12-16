@@ -13,8 +13,7 @@ PROJECT_ROOT = Path(__file__).resolve().parents[2]
 if str(PROJECT_ROOT) not in sys.path:
     sys.path.insert(0, str(PROJECT_ROOT))
 
-from src.semantic_cue_fusion.dataset import RAGFeatureCaptionDataset
-from src.shared.cues.dataset import collate_cue_batch
+from src.shared.cues.dataset import RAGFeatureCaptionDataset, collate_cue_batch
 from src.shared.cues.encoder import CachedCLIPCueEncoder
 from src.semantic_cue_fusion.engine_rag import evaluate_one_epoch, train_one_epoch
 from src.semantic_cue_fusion.models import SemanticCueFusionCaptioner
@@ -88,7 +87,7 @@ def main() -> None:
     accelerator.print(
         f"Semantic Cue Fusion; run mode={RUN_MODE}; CLIP Text={VISUAL_ENCODER_MODEL}; "
         f"context={FUSION_CONTEXT_TYPE}; "
-        f"cue types={','.join(FUSION_CUE_TYPES) if FUSION_CONTEXT_TYPE == 'cues' else 'n/a'}; "
+        f"cue types={','.join(FUSION_CUE_TYPES) if FUSION_CONTEXT_TYPE != 'captions' else 'n/a'}; "
         f"cue dim={cue_encoder.output_dim}; sort={TEXT_RAG_CAPTION_SORT_BY}; "
         f"top K captions={TOP_K_CAPTIONS}; fusion layers={CUE_FUSION_NLAYERS}; "
         f"cache=lazy CPU RAM per process; feature shape={train_dataset.feature_shape}; "

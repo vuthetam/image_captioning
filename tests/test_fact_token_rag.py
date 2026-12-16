@@ -84,7 +84,7 @@ class FactTokenDatasetTests(unittest.TestCase):
             self.assertEqual(load_cue_token_context_lookup(context, 1, "itm")[7], [["red dog", "dog on grass"]])
             self.assertEqual(load_cue_token_context_lookup(context, 1, "clip")[7], [[]])
             dataset = RAGFeatureDataset(pd.DataFrame({"imgid": [7, 8]}), vocabulary(), features, context, 8, 1)
-            self.assertEqual(dataset.cue_lookup[7], ["dog", "red dog", "dog on grass"])
+            self.assertEqual(dataset.context_lookup[7], ["dog", "red dog", "dog on grass"])
             self.assertEqual(dataset[0][3].sum().item(), 7)
             self.assertEqual(dataset[1][1], ["tree"])
             self.assertEqual(dataset[1][3].sum().item(), 0)
@@ -98,7 +98,7 @@ class FactTokenDatasetTests(unittest.TestCase):
             values[1]["object_texts"] = [[]]
             write_context(context, values)
             empty_dataset = RAGFeatureDataset(pd.DataFrame({"imgid": [8]}), vocabulary(), features, context, 8, 1)
-            self.assertEqual(empty_dataset.cue_lookup[8], [])
+            self.assertEqual(empty_dataset.context_lookup[8], [])
 
 
 class FactTokenMemoryTests(unittest.TestCase):

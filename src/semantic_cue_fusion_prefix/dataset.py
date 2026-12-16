@@ -33,7 +33,7 @@ class RAGFeatureDataset(CueFeatureDataset):
         self.prefix_lookup = {}
         for imgid, indices_by_column in self.cue_index_lookup.items():
             indices = sorted(set(indices_by_column["attribute_texts"]) | set(indices_by_column["triplet_texts"]))
-            cues = [self.cue_lookup[imgid][index] for index in indices]
+            cues = [self.context_lookup[imgid][index] for index in indices]
             self.prefix_lookup[imgid] = encode_prefix(cues, vocab, max_prefix_length)
 
     def __getitem__(self, index):

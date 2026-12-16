@@ -88,7 +88,7 @@ class PrefixTests(unittest.TestCase):
             dataset = RAGFeatureCaptionDataset(frame,self.vocab,features,context,6,1,30,'itm')
             clip = RAGFeatureDataset(frame,self.vocab,features,context,1,30,'clip')
             try:
-                self.assertEqual(dataset.cue_lookup,load_rag_cue_lookup(context,1,'itm'))
+                self.assertEqual(dataset.context_lookup,load_rag_cue_lookup(context,1,'itm'))
                 self.assertEqual(self.vocab.decode(dataset.prefix_lookup[7]),
                                  ['red','dog','<sep>','dog','on','grass','<sos>'])
                 self.assertEqual(clip.prefix_lookup[7],[self.vocab.sos_idx()])

@@ -663,7 +663,7 @@ CUE_TEXT_BATCH_SIZE=128
 
 ### Ablation: chọn loại cues
 
-`FUSION_CUE_TYPES` chỉ áp dụng cho `semantic_cue_fusion` khi `FUSION_CONTEXT_TYPE=cues`.
+`FUSION_CUE_TYPES` áp dụng cho `semantic_cue_fusion` khi `FUSION_CONTEXT_TYPE` chứa `cues`.
 Giá trị mặc định `objects,attributes,triplets` giữ đủ ba loại. Ví dụ bỏ attributes:
 
 ```dotenv
@@ -676,7 +676,7 @@ Config ánh xạ tên sang `object_texts`, `attribute_texts`, `triplet_texts`, l
 thứ tự chuẩn objects → attributes → triplets, không phụ thuộc thứ tự tên trong `.env`.
 Sort và top-k vẫn thực hiện trước khi gom, chuẩn hoá whitespace và loại trùng các cues
 thuộc những loại đã chọn. Tên không hợp lệ, danh sách rỗng hoặc tên lặp sẽ báo lỗi.
-Nếu một ảnh không còn cue nào sau khi lọc, vẫn giữ mẫu và dùng visual-only memory;
+Trong chế độ chỉ dùng `cues`, ảnh không còn cue nào sau khi lọc vẫn được giữ và dùng visual-only memory;
 không thay đổi top-k hay loại cues. Batch có mẫu có/rỗng cues chỉ fusion các mẫu có
 cues; batch rỗng toàn bộ không gọi cue attention. CLIP Text không encode danh sách
 rỗng. Cơ chế này áp dụng cho train, chọn checkpoint và generate offline/online của
@@ -696,8 +696,11 @@ lựa chọn này với metadata đã lưu. Trong chế độ `captions`, biến
 
 ### Ablation: fusion với caption nguyên văn
 
-Riêng pipeline `semantic_cue_fusion` nhận `FUSION_CONTEXT_TYPE=cues|captions`
-(mặc định `cues`). Với `cues`, quy trình chọn và loại trùng giữ nguyên như trên.
+Riêng pipeline `semantic_cue_fusion` nhận `FUSION_CONTEXT_TYPE=cues`, `captions`
+hoặc `cues,captions` (mặc định `cues`). Giá trị là danh sách phân cách bằng dấu phẩy;
+config bỏ whitespace, chuyển về chữ thường và chuẩn hoá thứ tự thành `cues,captions`.
+Vì vậy `captions,cues` tương đương `cues,captions`. Tên lặp/rỗng/không hợp lệ sẽ báo lỗi.
+Với `cues`, quy trình chọn và loại trùng giữ nguyên như trên.
 Với `captions`, dataset chọn cùng top-k sau sort nhưng lấy trực tiếp cột `captions`:
 mỗi caption nguyên văn là một chuỗi cho CLIP Text, không ghép các caption,
 không tách thành cues và không loại các slot caption trùng. Cache vẫn chỉ encode
@@ -718,6 +721,27 @@ TEXT_RAG_CAPTION_SORT_BY=itm
 TOP_K_CAPTIONS=4
 SEED=42
 ```
+
+Để fusion đồng thời captions và cues:
+
+```dotenv
+RUN_MODE=semantic_cue_fusion_cues_captions_itm_42
+FUSION_CONTEXT_TYPE=cues,captions
+FUSION_CUE_TYPES=objects,attributes,triplets
+TEXT_RAG_CAPTION_SORT_BY=itm
+TOP_K_CAPTIONS=4
+```
+
+Sort và top-k chạy một lần; captions và cues lấy từ đúng cùng các record đã chọn.
+Danh sách context gồm cues đã dedup trước, rồi các caption nguyên văn giữ nguyên slot
+(kể cả caption trùng). Nếu một chuỗi caption trùng với một cue, hai slot vẫn được giữ.
+CLIP Text/cache dùng chung, mỗi slot tạo một vector và cùng đi qua cue projector hiện có.
+K/V của fusion có `N_cues + K_captions` vectors; memory đưa vào decoder vẫn giữ số patch ảnh.
+Không có cues thì fusion với captions; không ghép nhiều chuỗi thành một câu trước CLIP.
+Hàm chọn context `select_contexts` nằm trong `src/shared/cues/dataset.py`, dùng chung cho offline/online.
+Cả ba chế độ đều dùng `load_rag_context_lookup` và dataset trong shared; `load_rag_cue_lookup`
+giữ API cũ và gọi lại hàm chung với chế độ `cues`, kể cả khi cần trả thêm indices.
+Train lại bằng `RUN_MODE` mới để đánh giá cấu hình kết hợp.
 
 Dùng lại `train_save_epochs.py`, `select_checkpoint.py`, `generate_captions.py`
 trong `script/semantic_cue_fusion/`. Giữ nguyên loại context trong cả ba bước;

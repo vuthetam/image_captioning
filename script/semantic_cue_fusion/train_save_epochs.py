@@ -13,8 +13,7 @@ PROJECT_ROOT = Path(__file__).resolve().parents[2]
 if str(PROJECT_ROOT) not in sys.path:
     sys.path.insert(0, str(PROJECT_ROOT))
 
-from src.semantic_cue_fusion.dataset import RAGFeatureCaptionDataset
-from src.shared.cues.dataset import collate_cue_batch
+from src.shared.cues.dataset import RAGFeatureCaptionDataset, collate_cue_batch
 from src.shared.cues.encoder import CachedCLIPCueEncoder
 from src.semantic_cue_fusion.engine_rag import train_one_epoch
 from src.semantic_cue_fusion.models import SemanticCueFusionCaptioner
@@ -50,7 +49,7 @@ def build_model_config(visual_feature_dim, cue_feature_dim, vocab):
         "retrieval_model": RETRIEVAL_OPENCLIP_MODEL_ID,
         "rag_contexts_subdir": RAG_CONTEXTS_SUBDIR,
         "fusion_context_type": FUSION_CONTEXT_TYPE,
-        "fusion_cue_types": list(FUSION_CUE_TYPES) if FUSION_CONTEXT_TYPE == "cues" else None,
+        "fusion_cue_types": list(FUSION_CUE_TYPES) if FUSION_CONTEXT_TYPE != "captions" else None,
         "top_k": TOP_K_CAPTIONS, "caption_sort_by": TEXT_RAG_CAPTION_SORT_BY,
         "include_cls_token": False,
     }
@@ -89,7 +88,7 @@ def main() -> None:
     model, optimizer, scheduler = accelerator.prepare(model, optimizer, lr_schedule)
     accelerator.print(
         f"Semantic Cue Fusion; run mode={RUN_MODE}; context={FUSION_CONTEXT_TYPE}; "
-        f"cue types={','.join(FUSION_CUE_TYPES) if FUSION_CONTEXT_TYPE == 'cues' else 'n/a'}; "
+        f"cue types={','.join(FUSION_CUE_TYPES) if FUSION_CONTEXT_TYPE != 'captions' else 'n/a'}; "
         f"sort={TEXT_RAG_CAPTION_SORT_BY}; top-k={TOP_K_CAPTIONS}; "
         f"batch/GPU={BATCH_SIZE}; global batch={BATCH_SIZE * accelerator.num_processes}; "
         f"captioner params={sum(p.numel() for p in model.parameters()):,}; "

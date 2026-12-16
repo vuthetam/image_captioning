@@ -102,7 +102,9 @@ class CheckpointSelectionTests(unittest.TestCase):
         cases.extend([("semantic_cue_fusion", "captions", ("objects",)),
                       ("semantic_cue_fusion", "cues", ("objects", "triplets")),
                       ("semantic_cue_fusion", "cues", ("triplets",)),
-                      ("semantic_cue_fusion", "cues", ("attributes",))])
+                      ("semantic_cue_fusion", "cues", ("attributes",)),
+                      ("semantic_cue_fusion", "cues,captions", all_cue_types),
+                      ("semantic_cue_fusion", "cues,captions", ("triplets",))])
         for pipeline, context_type, cue_types in cases:
             with self.subTest(pipeline=pipeline, context_type=context_type, cue_types=cue_types), \
                     tempfile.TemporaryDirectory() as directory, ExitStack() as cleanup:
@@ -171,7 +173,7 @@ class CheckpointSelectionTests(unittest.TestCase):
                 self.assertEqual(checkpoint["vocab_state"], vocab.to_state())
                 if pipeline == "semantic_cue_fusion":
                     self.assertEqual(checkpoint["model_config"]["fusion_context_type"], context_type)
-                    expected_cue_types = list(cue_types) if context_type == "cues" else None
+                    expected_cue_types = list(cue_types) if context_type != "captions" else None
                     self.assertEqual(checkpoint["model_config"]["fusion_cue_types"], expected_cue_types)
                     if context_type == "captions":
                         expected_texts = {"A red dog on grass.", "A tree."}
@@ -183,6 +185,8 @@ class CheckpointSelectionTests(unittest.TestCase):
                             expected_texts.add("red dog")
                         if "triplets" in cue_types:
                             expected_texts.add("dog on grass")
+                        if "captions" in context_type.split(","):
+                            expected_texts.update({"A red dog on grass.", "A tree."})
                     self.assertEqual({text for call in text_tokenizer.calls for text in call}, expected_texts)
                 training_log_path = root / "training_log.json"
                 self.assertFalse((training["RUN_CHECKPOINT_DIR"] / "training_log.json").exists())
@@ -242,7 +246,7 @@ class CheckpointSelectionTests(unittest.TestCase):
                     with patch.object(generate, "FUSION_CONTEXT_TYPE", wrong_config["fusion_context_type"]):
                         with self.assertRaisesRegex(ValueError, "FUSION_CONTEXT_TYPE differs"):
                             generate.main()
-                    if context_type == "cues":
+                    if context_type != "captions":
                         wrong_types = ("objects",)
                         wrong_config = dict(checkpoint["model_config"], fusion_cue_types=list(wrong_types))
                         with self.assertRaisesRegex(ValueError, "configuration differs"):

@@ -198,10 +198,16 @@ CTX_NLAYERS = int(os.getenv("CTX_NLAYERS", "2"))
 TOP_K_CAPTIONS = int(os.getenv("TOP_K_CAPTIONS", "4"))
 # Caption selection for all text/cue pipelines; 'clip' preserves stored order.
 TEXT_RAG_CAPTION_SORT_BY = os.getenv("TEXT_RAG_CAPTION_SORT_BY", "itm").strip().lower()
-# Semantic Cue Fusion only: encode selected cues or whole retrieved captions.
-FUSION_CONTEXT_TYPE = os.getenv("FUSION_CONTEXT_TYPE", "cues").strip().lower()
-if FUSION_CONTEXT_TYPE not in {"cues", "captions"}:
-    raise ValueError("FUSION_CONTEXT_TYPE must be 'cues' or 'captions'.")
+if TEXT_RAG_CAPTION_SORT_BY not in {"itm", "clip"}:
+    raise ValueError("TEXT_RAG_CAPTION_SORT_BY must be 'itm' or 'clip'.")
+# Semantic Cue Fusion: one or both sources, stored in a canonical order.
+_fusion_context_types = tuple(value.strip().lower() for value in os.getenv(
+    "FUSION_CONTEXT_TYPE", "cues",
+).split(","))
+if (len(set(_fusion_context_types)) != len(_fusion_context_types)
+        or any(value not in {"cues", "captions"} for value in _fusion_context_types)):
+    raise ValueError("FUSION_CONTEXT_TYPE must contain unique names from cues,captions.")
+FUSION_CONTEXT_TYPE = ",".join(value for value in ("cues", "captions") if value in _fusion_context_types)
 # Select cue types only for Semantic Cue Fusion; other pipelines keep all columns.
 _fusion_cue_column_by_type = {"objects": "object_texts", "attributes": "attribute_texts", "triplets": "triplet_texts"}
 FUSION_CUE_TYPES = tuple(value.strip().lower() for value in os.getenv(

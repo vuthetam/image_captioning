@@ -64,12 +64,12 @@ class RAGFeatureDataset(CueFeatureDataset):
         self.vocab = vocab
         self.tokens_per_caption = tokens_per_caption
         self.top_k = top_k
-        self.context_lookup = load_attribute_context_lookup(rag_contexts_path, top_k, caption_sort_by)
+        self.token_context_lookup = load_attribute_context_lookup(rag_contexts_path, top_k, caption_sort_by)
 
     def __getitem__(self, index):
         visual_inputs, cues, imgid = super().__getitem__(index)
         rag_input_ids, rag_attention_mask = encode_cue_context(
-            self.context_lookup[imgid], self.vocab, self.tokens_per_caption, self.top_k,
+            self.token_context_lookup[imgid], self.vocab, self.tokens_per_caption, self.top_k,
         )
         return visual_inputs, cues, rag_input_ids, rag_attention_mask, imgid
 
