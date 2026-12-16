@@ -97,6 +97,8 @@ def main(argv=None):
         top_k=TOP_K_CAPTIONS, caption_sort_by=TEXT_RAG_CAPTION_SORT_BY, include_cls_token=False,
     )
     saved_config = metadata.get("model_config", {})
+    accelerator.print("Checkpoint model_config:")
+    accelerator.print(json.dumps(saved_config, ensure_ascii=False, indent=2))
     for key, value in expected_config.items():
         if key in saved_config and saved_config[key] != value:
             raise ValueError(f"Checkpoint configuration differs for {key}; use its training configuration.")
