@@ -748,7 +748,7 @@ dùng quy ước này. Việc chuẩn hóa từ mask float không đổi tên/k�
 nên checkpoint cũ vẫn load được. Để tái lập đúng số liệu cũ, lưu phiên bản code
 đã dùng; sai số số học nhỏ vẫn có thể xuất hiện khi đổi cách biểu diễn mask.
 
-### Sinh caption online từ ảnh gốc, ví dụ Flickr30k
+### Sinh caption online từ ảnh gốc: MSCOCO hoặc Flickr30k
 
 `generate_captions_online.py` dùng checkpoint Semantic Cue Fusion, vocabulary và
 caption KB hiện có. Luồng chạy: đọc ảnh → encode patch ảnh và embedding truy hồi →
@@ -760,11 +760,23 @@ lấy top-k một lần, trả về các record metadata đã chọn cho từng 
 chuẩn hoá và dedup nằm riêng trong `src/semantic_cue_fusion/inference_online.py`;
 retriever dùng chung không phụ thuộc loại context hay kiến trúc fusion.
 
-Đặt đường dẫn trong `.env`, ví dụ trên Kaggle:
+Đầu vào online dùng `INFERENCE_DF_PATH` (mặc định `TEST_DF_PATH`) và `IMAGES_DIR`
+(nhận từ env `IMAGES_PATH`). Dataframe cần `imgid`, `filepath`,
+`filename`; Flickr30k có `filepath=""`, còn MSCOCO thường là `val2014`.
+
+Ví dụ chạy MSCOCO trên Kaggle:
 
 ```dotenv
-FLICKR30K_TEST_DF_PATH=/kaggle/working/artifacts/splits/flickr30k_test_df.parquet
-FLICKR30K_IMAGES_DIR=/kaggle/input/flickr30k-test/images
+INFERENCE_DF_PATH=/kaggle/working/artifacts/splits/test_df.parquet
+IMAGES_PATH=/kaggle/input/mscoco/images
+RESULT_DIR=/kaggle/working/artifacts/results/mscoco/semantic_cue_fusion
+```
+
+Hoặc chạy Flickr30k:
+
+```dotenv
+INFERENCE_DF_PATH=/kaggle/working/artifacts/splits/flickr30k_test_df.parquet
+IMAGES_PATH=/kaggle/input/flickr30k-test/images
 RESULT_DIR=/kaggle/working/artifacts/results/flickr30k/semantic_cue_fusion
 ```
 
@@ -774,17 +786,24 @@ COCO train; không dựng lại KB từ Flickr30k. `imgid` trùng số giữa ha
 bị xem là cùng ảnh để loại khỏi kết quả truy hồi. Caption tham chiếu trong test dataframe
 không được dùng khi sinh câu.
 
+Luồng này truy hồi từ KB COCO train cho MSCOCO test hoặc dữ liệu ngoài COCO.
+Không dùng nó để truy vấn lại ảnh train đang có trong KB nếu cần loại self captions.
+
 ```bash
 accelerate launch script/semantic_cue_fusion/generate_captions_online.py
 python script/shared/evaluate.py --skip-chair \
   --reference-df /kaggle/working/artifacts/splits/flickr30k_test_df.parquet
 ```
 
-Đường dẫn đọc trực tiếp từ config: `FLICKR30K_TEST_DF_PATH`, `FLICKR30K_IMAGES_DIR`,
+Với MSCOCO test mặc định, chấm điểm bằng `python script/shared/evaluate.py`.
+
+Đường dẫn đọc trực tiếp từ config: `INFERENCE_DF_PATH`, `IMAGES_DIR`,
 `BEST_CHECKPOINT_PATH` và `PREDICTIONS_PATH`. Checkpoint nằm tại
 `CHECKPOINTS_DIR/RUN_MODE/best_checkpoint.pth`; predictions nằm trong `RESULT_DIR`.
 Chỉ dùng `--log-path` nếu cần đổi nơi ghi log. Predictions có `imgid`, `caption`,
 và chỉ thêm `cocoid` khi test dataframe có cột đó.
+Env chọn dataframe là `INFERENCE_DF_PATH`; thư mục ảnh dùng lại `IMAGES_PATH` có sẵn,
+không cần biến thư mục ảnh hay argument đường dẫn riêng cho inference.
 
 Mặc định **tắt cache cue embeddings** giữa các batch; thêm `--use-cache` để bật
 cache lười trong RAM CPU riêng cho mỗi process. `--no-use-cache` tắt tường minh.

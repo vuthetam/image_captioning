@@ -24,9 +24,10 @@ from src.shared.blip_itm import BlipITMScorer
 from src.shared.checkpoint import load_checkpoint
 from src.shared.config import (
     BATCH_SIZE, BEAM_SIZE, BEST_CHECKPOINT_PATH, BLIP_ITM_IMAGE_BATCH_SIZE, BLIP_ITM_MODEL_ID,
-    CUE_FUSION_NLAYERS, CUE_TEXT_BATCH_SIZE, DMODEL, DROPOUT, FLICKR30K_IMAGES_DIR,
-    FLICKR30K_TEST_DF_PATH, FUSION_CONTEXT_TYPE, FUSION_CUE_COLUMNS, FUSION_CUE_TYPES,
-    I2T_KB_FAISS_INDEX_PATH, I2T_KB_METADATA_PATH, I2T_RETRIEVAL_TOP_K, MAX_LENGTH,
+    CUE_FUSION_NLAYERS, CUE_TEXT_BATCH_SIZE, DMODEL, DROPOUT,
+    FUSION_CONTEXT_TYPE, FUSION_CUE_COLUMNS, FUSION_CUE_TYPES,
+    I2T_KB_FAISS_INDEX_PATH, I2T_KB_METADATA_PATH, I2T_RETRIEVAL_TOP_K,
+    IMAGES_DIR, INFERENCE_DF_PATH, MAX_LENGTH,
     NHEADS, NLAYERS, NUM_WORKERS, PREDICTIONS_PATH, RETRIEVAL_OPENCLIP_MODEL_ID,
     RUN_MODE, SEED, TEXT_RAG_CAPTION_SORT_BY, TOP_K_CAPTIONS, VISUAL_ENCODER_MODEL, VOCAB_PATH,
 )
@@ -49,14 +50,14 @@ def main(argv=None):
     setup_reproducibility(SEED)
     accelerator = Accelerator(kwargs_handlers=[InitProcessGroupKwargs(timeout=timedelta(hours=24))])
     log_reproducibility(accelerator, SEED)
-    for path in (FLICKR30K_TEST_DF_PATH, BEST_CHECKPOINT_PATH, I2T_KB_METADATA_PATH, I2T_KB_FAISS_INDEX_PATH):
+    for path in (INFERENCE_DF_PATH, BEST_CHECKPOINT_PATH, I2T_KB_METADATA_PATH, I2T_KB_FAISS_INDEX_PATH):
         if not path.is_file():
             raise FileNotFoundError(path)
-    test_df = pd.read_parquet(FLICKR30K_TEST_DF_PATH)
+    test_df = pd.read_parquet(INFERENCE_DF_PATH)
     if test_df.empty or test_df["imgid"].duplicated().any():
         raise ValueError("Test dataframe must contain exactly one row per image and must not be empty.")
     image_paths = {
-        int(row.imgid): FLICKR30K_IMAGES_DIR / row.filepath / row.filename
+        int(row.imgid): IMAGES_DIR / row.filepath / row.filename
         for row in test_df.itertuples(index=False)
     }
     for path in image_paths.values():
@@ -106,7 +107,7 @@ def main(argv=None):
 
     transform = OnlineImageTransform(create_clip_transform(), retrieval_encoder.preprocess)
     # Reference captions are not read by the online generation path.
-    dataset = RawImageDataset(test_df[["imgid", "filepath", "filename"]], FLICKR30K_IMAGES_DIR, transform=transform)
+    dataset = RawImageDataset(test_df[["imgid", "filepath", "filename"]], IMAGES_DIR, transform=transform)
     loader = DataLoader(dataset, batch_size=BATCH_SIZE, shuffle=False, num_workers=NUM_WORKERS,
                         pin_memory=accelerator.device.type == "cuda")
     loader = accelerator.prepare(loader)
@@ -140,7 +141,7 @@ def main(argv=None):
             metadata={
                 "pipeline": "semantic_cue_fusion_online", "run_mode": RUN_MODE, "seed": SEED,
                 "checkpoint_path": str(BEST_CHECKPOINT_PATH), "checkpoint_epoch": epoch,
-                "test_df_path": str(FLICKR30K_TEST_DF_PATH), "images_dir": str(FLICKR30K_IMAGES_DIR), "vocab_path": str(VOCAB_PATH),
+                "test_df_path": str(INFERENCE_DF_PATH), "images_dir": str(IMAGES_DIR), "vocab_path": str(VOCAB_PATH),
                 "predictions_path": str(PREDICTIONS_PATH), "visual_encoder_model": VISUAL_ENCODER_MODEL,
                 "retrieval_model": RETRIEVAL_OPENCLIP_MODEL_ID, "kb_index_path": str(I2T_KB_FAISS_INDEX_PATH),
                 "kb_metadata_path": str(I2T_KB_METADATA_PATH),

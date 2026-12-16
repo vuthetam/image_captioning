@@ -66,12 +66,8 @@ TRAIN_DF_PATH = SPLITS_DIR / "train_df.parquet"
 VAL_DF_PATH = SPLITS_DIR / "val_df.parquet"
 VAL_GROUPED_DF_PATH = SPLITS_DIR / "val_grouped_df.parquet"
 TEST_DF_PATH = SPLITS_DIR / "test_df.parquet"
-FLICKR30K_TEST_DF_PATH = Path(os.getenv(
-    "FLICKR30K_TEST_DF_PATH", str(SPLITS_DIR / "flickr30k_test_df.parquet"),
-))
-FLICKR30K_IMAGES_DIR = Path(os.getenv(
-    "FLICKR30K_IMAGES_DIR", str(ROOT_PATH / "dataset" / "flickr30k" / "images"),
-))
+# Raw-image inference dataframe; image files use IMAGES_DIR.
+INFERENCE_DF_PATH = Path(os.getenv("INFERENCE_DF_PATH", str(TEST_DF_PATH)))
 
 # Preserve the vocabulary used by existing checkpoints.
 VOCAB_PATH = Path(os.getenv("VOCAB_PATH", str(ARTIFACTS_DIR / "vocab.json")))

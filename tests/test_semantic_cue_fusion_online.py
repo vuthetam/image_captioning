@@ -142,18 +142,26 @@ class OnlineInferenceTests(unittest.TestCase):
             self.assertEqual(batched_scorer.score_batch.call_count, 2)
 
     def test_one_batch_script_from_jpegs_to_predictions_and_timing_log(self):
-        for sort_by, context_type, use_cache in (("clip", "cues", False), ("itm", "cues", True), ("itm", "captions", False)):
-            with self.subTest(sort_by=sort_by, context_type=context_type, use_cache=use_cache), \
+        cases = [("clip", "cues", False, "flickr30k"), ("itm", "cues", True, "flickr30k"),
+                 ("itm", "captions", False, "flickr30k"), ("clip", "cues", False, "mscoco"),
+                 ("itm", "cues", False, "mscoco")]
+        for sort_by, context_type, use_cache, dataset_name in cases:
+            with self.subTest(sort_by=sort_by, context_type=context_type, use_cache=use_cache, dataset=dataset_name), \
                     tempfile.TemporaryDirectory() as directory, ExitStack() as patches:
                 root = Path(directory)
                 metadata_path, index_path = write_kb(root)
                 image_dir = root / "images"
-                image_dir.mkdir()
+                relative_dir = "val2014" if dataset_name == "mscoco" else ""
+                actual_image_dir = image_dir / relative_dir
+                actual_image_dir.mkdir(parents=True)
                 for name in ("7.jpg", "8.jpg"):
-                    Image.new("RGB", (224, 224), color=(230, 10, 10)).save(image_dir / name)
+                    Image.new("RGB", (224, 224), color=(230, 10, 10)).save(actual_image_dir / name)
                 # Deliberately overlap COCO metadata IDs; no reference caption is provided or needed.
                 test_path = root / "test.parquet"
-                pd.DataFrame(dict(imgid=[7, 8], filepath=["", ""], filename=["7.jpg", "8.jpg"])).to_parquet(test_path)
+                image_rows = dict(imgid=[7, 8], filepath=[relative_dir] * 2, filename=["7.jpg", "8.jpg"])
+                if dataset_name == "mscoco":
+                    image_rows["cocoid"] = [101, 202]
+                pd.DataFrame(image_rows).to_parquet(test_path)
                 vocab = Vocabulary(freq_threshold=1)
                 vocab.build_vocabulary([["a", "red", "dog", "green", "tree"]])
                 vocab_path = vocab.save(root / "vocab.json")
@@ -195,7 +203,7 @@ class OnlineInferenceTests(unittest.TestCase):
                     TEXT_RAG_CAPTION_SORT_BY=sort_by, TOP_K_CAPTIONS=2, I2T_RETRIEVAL_TOP_K=3,
                     BLIP_ITM_IMAGE_BATCH_SIZE=1, I2T_KB_METADATA_PATH=metadata_path,
                     I2T_KB_FAISS_INDEX_PATH=index_path, VOCAB_PATH=vocab_path,
-                    FLICKR30K_TEST_DF_PATH=test_path, FLICKR30K_IMAGES_DIR=image_dir,
+                    INFERENCE_DF_PATH=test_path, IMAGES_DIR=image_dir,
                     BEST_CHECKPOINT_PATH=checkpoint_path, PREDICTIONS_PATH=predictions_path,
                 ))
                 arguments = ["--log-path", str(log_path)]
@@ -205,12 +213,17 @@ class OnlineInferenceTests(unittest.TestCase):
                     script.main(arguments)
                 predictions = json.loads(predictions_path.read_text())
                 self.assertEqual([row["imgid"] for row in predictions], [7, 8])
-                self.assertTrue(all(set(row) == {"imgid", "caption"} for row in predictions))
+                expected_fields = {"imgid", "caption", "cocoid"} if dataset_name == "mscoco" else {"imgid", "caption"}
+                self.assertTrue(all(set(row) == expected_fields for row in predictions))
+                if dataset_name == "mscoco":
+                    self.assertEqual([row["cocoid"] for row in predictions], [101, 202])
                 self.assertEqual(bool(encoder_instances[0].cache), use_cache)
                 self.assertEqual(scorer_factory.call_count, int(sort_by == "itm"))
                 self.assertEqual(visual_loader.call_args.kwargs["torch_dtype"], torch.float32)
                 self.assertEqual(retrieval_loader.call_args.kwargs["precision"], "fp32")
                 log = json.loads(log_path.read_text())
+                self.assertEqual(log["test_df_path"], str(test_path))
+                self.assertEqual(log["images_dir"], str(image_dir))
                 self.assertEqual(log["checkpoint_epoch"], 4)
                 self.assertEqual(log["generation_config"]["use_cache"], use_cache)
                 self.assertEqual(log["generation_config"]["num_workers"], 0)
@@ -222,7 +235,7 @@ class OnlineInferenceTests(unittest.TestCase):
                 # Compare against the existing decoder from the same weights and direct visual/cue tensors.
                 selected_records = kb_records()[1:] if sort_by == "itm" else kb_records()[:2]
                 contexts = select_contexts(selected_records, fusion_context_type=context_type)
-                with Image.open(image_dir / "7.jpg") as image:
+                with Image.open(actual_image_dir / "7.jpg") as image:
                     pixels = create_clip_transform()(image.convert("RGB")).unsqueeze(0)
                 with torch.no_grad():
                     features = visual(pixel_values=pixels).last_hidden_state
