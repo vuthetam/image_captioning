@@ -51,7 +51,7 @@ Mỗi dòng chứa `imgid`, `filepath`, `filename`, `split`, `all_tokens`, `all_
 Giữ nguyên IDs, thứ tự ảnh, captions và tokens từ JSON; không thêm `cocoid`.
 `filepath` mặc định là chuỗi rỗng vì ảnh Flickr30k có thể nằm trong một thư mục chung.
 File Karpathy Flickr30k có 1.000 ảnh test và 5.000 captions tham chiếu.
-Khi đánh giá, truyền file này qua `evaluate.py --skip-chair --reference-df PATH`.
+Khi đánh giá, đặt `INFERENCE_DF_PATH` trỏ tới file này rồi chạy `evaluate.py --skip-chair`.
 
 Để copy riêng các ảnh test từ thư mục ảnh Flickr30k đầy đủ:
 
@@ -791,8 +791,7 @@ Không dùng nó để truy vấn lại ảnh train đang có trong KB nếu c�
 
 ```bash
 accelerate launch script/semantic_cue_fusion/generate_captions_online.py
-python script/shared/evaluate.py --skip-chair \
-  --reference-df /kaggle/working/artifacts/splits/flickr30k_test_df.parquet
+python script/shared/evaluate.py --skip-chair
 ```
 
 Với MSCOCO test mặc định, chấm điểm bằng `python script/shared/evaluate.py`.
@@ -1425,7 +1424,7 @@ của OPERA, dùng file mới với `--image_id_key cocoid --caption_key caption
 python script/shared/evaluate.py
 ```
 
-Mặc định script dùng `TEST_DF_PATH` làm captions tham chiếu, đọc predictions theo `RUN_MODE`, chạy CHAIR trong
+Script dùng `INFERENCE_DF_PATH` làm captions tham chiếu (mặc định `TEST_DF_PATH`), đọc predictions theo `RUN_MODE`, chạy CHAIR trong
 `third_party/opera/chair.py` trước, rồi tính BLEU, METEOR, ROUGE-L, CIDEr và SPICE.
 Chạy tuần tự để giảm mức RAM sử dụng cùng lúc. Chỉ ghép và ghi `metrics.json`
 khi cả hai phần thành công; nếu CHAIR lỗi thì dừng trước bước tính metric captioning.
@@ -1437,11 +1436,15 @@ cho các kết quả cũ chưa có trường này. Sau khi giữ bản sao file 
 
 Để chấm Flickr30k hoặc bộ captions tham chiếu khác mà không chạy CHAIR:
 
-```bash
-python script/shared/evaluate.py --skip-chair --reference-df artifacts/splits/flickr30k_test_df.parquet
+```dotenv
+INFERENCE_DF_PATH=/kaggle/working/artifacts/splits/flickr30k_test_df.parquet
 ```
 
-- `--reference-df PATH`: thay file Parquet tham chiếu, mặc định `TEST_DF_PATH`.
+```bash
+python script/shared/evaluate.py --skip-chair
+```
+
+- `INFERENCE_DF_PATH`: đường dẫn file Parquet tham chiếu trong config/env, mặc định `TEST_DF_PATH`.
   File cần có `imgid` và `all_raws` (danh sách captions tham chiếu), IDs khớp với predictions.
 - `--skip-chair`: không chạy CHAIR, không đọc/ghi cache hay `chair_details.json`,
   và không thêm `CHAIRs`/`CHAIRi` vào `metrics.json`. Predictions chỉ cần `imgid`, `caption`.

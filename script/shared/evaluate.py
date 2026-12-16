@@ -11,20 +11,18 @@ if str(PROJECT_ROOT) not in sys.path:
 from src.shared.metrics import compute_metrics
 from src.shared.config import (
     CHAIR_CACHE_PATH, CHAIR_DETAILS_PATH, COCO_ANNOTATIONS_DIR,
-    METRICS_PATH, PREDICTIONS_PATH, TEST_DF_PATH, RUN_MODE,
+    METRICS_PATH, PREDICTIONS_PATH, INFERENCE_DF_PATH, RUN_MODE,
 )
 
 
 def main(argv=None):
     parser = argparse.ArgumentParser(description="Evaluate generated captions with optional COCO CHAIR scoring.")
-    parser.add_argument("--reference-df", type=Path, default=TEST_DF_PATH,
-                        help="Reference captions parquet with imgid and all_raws (default: TEST_DF_PATH).")
     parser.add_argument("--skip-chair", action="store_true", help="Skip COCO CHAIR evaluation.")
     args = parser.parse_args(argv)
 
     print(f"Run mode  : {RUN_MODE}")
     print(f"Predictions: {PREDICTIONS_PATH}")
-    print(f"References: {args.reference_df}")
+    print(f"References: {INFERENCE_DF_PATH}")
     print(f"Metrics out: {METRICS_PATH}")
     print()
 
@@ -46,7 +44,7 @@ def main(argv=None):
         chair_details = json.loads(CHAIR_DETAILS_PATH.read_text(encoding="utf-8"))
         chair_metrics = chair_details["overall_metrics"]
 
-    metrics = compute_metrics(PREDICTIONS_PATH, args.reference_df)
+    metrics = compute_metrics(PREDICTIONS_PATH, INFERENCE_DF_PATH)
     if chair_metrics is not None:
         metrics["CHAIRs"] = chair_metrics["CHAIRs"]
         metrics["CHAIRi"] = chair_metrics["CHAIRi"]

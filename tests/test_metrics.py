@@ -72,7 +72,7 @@ class SpiceSubgroupTests(unittest.TestCase):
             output = io.StringIO()
             with patch.multiple(evaluate, METRICS_PATH=root / "metrics.json", CHAIR_DETAILS_PATH=chair_details,
                                 CHAIR_CACHE_PATH=root / "chair.pkl", PREDICTIONS_PATH=root / "predictions.json",
-                                TEST_DF_PATH=root / "test.parquet"), \
+                                INFERENCE_DF_PATH=root / "test.parquet"), \
                     patch.object(evaluate, "compute_metrics", return_value=result) as compute_metrics, \
                     patch.object(evaluate.subprocess, "run") as run_chair, redirect_stdout(output):
                 evaluate.main([])
@@ -98,10 +98,10 @@ class SpiceSubgroupTests(unittest.TestCase):
                                 CHAIR_DETAILS_PATH=chair_directory / "chair_details.json",
                                 CHAIR_CACHE_PATH=chair_directory / "chair.pkl",
                                 COCO_ANNOTATIONS_DIR=root / "missing_annotations",
-                                PREDICTIONS_PATH=root / "predictions.json"), \
+                                PREDICTIONS_PATH=root / "predictions.json", INFERENCE_DF_PATH=references_path), \
                     patch.object(evaluate, "compute_metrics", return_value=result) as compute_metrics, \
                     patch.object(evaluate.subprocess, "run") as run_chair, redirect_stdout(output):
-                evaluate.main(["--skip-chair", "--reference-df", str(references_path)])
+                evaluate.main(["--skip-chair"])
                 compute_metrics.assert_called_once_with(root / "predictions.json", references_path)
                 run_chair.assert_not_called()
 
