@@ -866,6 +866,15 @@ và lấy metadata trong một timer; không gồm OpenCLIP encoder hay BLIP ITM
 FLOPs của hàng này ghi `null`, không cộng vào tổng FLOPs neural. Giá trị theo
 module có bao gồm module con, không cộng các cấp lại với nhau.
 
+`Params (M)` hiển thị số tham số theo triệu; JSON lưu số nguyên chính xác tại
+`component_parameters`. Script chỉ đếm một lần ngoài timer, bao gồm cả tham số
+đóng băng và không đếm buffers. OpenCLIP chỉ tính vision tower; BLIP ITM chỉ tính
+`vision_model`, `text_encoder` và `itm_head`, bỏ các projection heads cho contrastive
+learning không sử dụng. Cue Fusion gồm hai projectors và fusion blocks; Caption
+Generation gồm toàn bộ decoder, embedding và vocabulary projection. Tham số dùng
+chung trong một component chỉ đếm một lần, không nhân theo batch size hay beam size.
+Các bước không có tham số neural và BLIP ITM khi bị bỏ qua hiển thị `--` (`null` trong JSON).
+
 `blip_itm` đo riêng chuẩn bị ảnh/text và chấm điểm ITM; nếu sort bằng CLIP thì
 bỏ bước này. `context_selection` có timer riêng cho sort/chọn top-k captions và
 lấy/dedup context; FLOPs ghi `null` vì đây là xử lý CPU ngoài counter neural.

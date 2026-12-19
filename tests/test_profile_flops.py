@@ -41,9 +41,14 @@ class TinyRetrieval(nn.Module):
         super().__init__()
         self.output_dim = 3
         self.preprocess = transforms.ToTensor()
+        self.model = nn.Module()
+        self.model.visual = nn.Linear(3, 3, bias=False)
+        self.model.text = nn.Linear(3, 17)  # Unused OpenCLIP text tower.
+        with torch.no_grad():
+            self.model.visual.weight.copy_(torch.eye(3))
 
     def forward(self, pixels):
-        return pixels.mean(dim=(2, 3))
+        return self.model.visual(pixels.mean(dim=(2, 3)))
 
 
 class TinyCues:
@@ -64,14 +69,22 @@ class TinyCues:
 
 class TinyITM:
     def __init__(self):
-        self.model = nn.Linear(1, 1, bias=False).eval()
+        self.model = nn.Module()
+        self.model.vision_model = nn.Linear(1, 1, bias=False)
+        self.model.text_encoder = nn.Linear(1, 1, bias=False)
+        self.model.itm_head = nn.Linear(1, 1, bias=False)
+        self.model.vision_proj = nn.Linear(1, 2)  # Unused contrastive heads.
+        self.model.text_proj = nn.Linear(1, 2)
         with torch.no_grad():
-            self.model.weight.fill_(1)
+            for module in (self.model.vision_model, self.model.text_encoder, self.model.itm_head):
+                module.weight.fill_(1)
+        self.model.eval().requires_grad_(False)
 
     def score_batch(self, paths, caption_groups):
         # A tie also checks stable ITM sorting of the FAISS candidate order.
         values = torch.tensor([[0.1], [0.9], [0.9]])
-        return [self.model(values).squeeze(-1).tolist()]
+        features = self.model.text_encoder(self.model.vision_model(values))
+        return [self.model.itm_head(features).squeeze(-1).tolist()]
 
 
 class ProfileTests(unittest.TestCase):
@@ -119,6 +132,27 @@ class ProfileTests(unittest.TestCase):
     def retriever(self, sort_by):
         return OnlineCaptionRetriever(self.index_path, self.metadata_path, 3, 2, sort_by,
                                       itm_scorer=TinyITM() if sort_by == "itm" else None)
+
+    def test_parameter_counts_include_frozen_weights_but_exclude_unused_modules(self):
+        counts = self.profiler.get_parameter_counts()
+        self.assertEqual(counts, {
+            "image_loading": None, "visual_encoder": 32, "retrieval_image_encoder": 9,
+            "faiss_retrieval": None, "blip_itm": 3, "context_selection": None,
+            "cue_encoder": 8, "cue_fusion": 1016, "caption_generation": 35601,
+        })
+        self.assertFalse(any(parameter.requires_grad for parameter in self.model.parameters()))
+        self.assertEqual(counts["cue_fusion"] + counts["caption_generation"], script.count_parameters(self.model))
+        self.assertGreater(script.count_parameters(self.profiler.retrieval_encoder), counts["retrieval_image_encoder"])
+        self.assertGreater(script.count_parameters(self.profiler.retriever.itm_scorer.model), counts["blip_itm"])
+        self.profiler.retriever = self.retriever("clip")
+        self.assertIsNone(self.profiler.get_parameter_counts()["blip_itm"])
+
+    def test_parameter_count_deduplicates_shared_weights_and_ignores_buffers(self):
+        first = nn.Linear(3, 3, bias=False).requires_grad_(False)
+        second = nn.Linear(3, 3, bias=False)
+        second.weight = first.weight
+        second.register_buffer("cache", torch.zeros(100))
+        self.assertEqual(script.count_parameters(first, second), 9)
 
     def test_profile_matches_production_retrieval_and_generation(self):
         with patch.object(self.profiler, "load_image", wraps=self.profiler.load_image) as load_image:
@@ -283,19 +317,27 @@ class ProfileTests(unittest.TestCase):
         dataframe_path = self.root / "inference.parquet"
         pd.DataFrame([vars(self.row)]).to_parquet(dataframe_path, index=False)
         output = self.root / "reports" / "profile.json"
+        console = io.StringIO()
         with ExitStack() as stack:
             for key, value in dict(BEST_CHECKPOINT_PATH=checkpoint_path, VOCAB_PATH=vocab_path,
                                    INFERENCE_DF_PATH=dataframe_path, I2T_KB_METADATA_PATH=self.metadata_path,
                                    I2T_KB_FAISS_INDEX_PATH=self.index_path).items():
                 stack.enter_context(patch.object(script.config, key, value))
             stack.enter_context(patch.object(script, "load_pipeline", return_value=(self.profiler, 3, {})))
+            parameter_count_call = stack.enter_context(patch.object(self.profiler, "get_parameter_counts",
+                                                                    wraps=self.profiler.get_parameter_counts))
             stack.enter_context(patch.object(torch.cuda, "is_available", return_value=False))
             stack.enter_context(patch.dict("os.environ", {"WORLD_SIZE": "1"}))
-            stack.enter_context(redirect_stdout(io.StringIO()))
+            stack.enter_context(redirect_stdout(console))
             script.main(["--num-images", "1", "--warmup-batches", "1", "--output", str(output)])
         report = json.loads(output.read_text(encoding="utf-8"))
         self.assertEqual(report["status"], "complete")
         self.assertEqual(report["checkpoint_epoch"], 3)
+        parameter_count_call.assert_called_once_with()
+        self.assertEqual(report["component_parameters"]["cue_fusion"], 1016)
+        self.assertEqual(report["component_parameters"]["caption_generation"], 35601)
+        self.assertIsNone(report["component_parameters"]["faiss_retrieval"])
+        self.assertIn("Params (M)", console.getvalue())
         self.assertEqual(report["workload"]["imgids"], [7])
         self.assertEqual(report["workload"]["num_workers"], 0)
         self.assertFalse(report["workload"]["cache"])

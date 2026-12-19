@@ -55,6 +55,12 @@ def synchronize(device):
         torch.cuda.synchronize(device)
 
 
+def count_parameters(*modules):
+    """Count unique parameter elements, including frozen weights; exclude buffers."""
+    parameters = {id(parameter): parameter for module in modules for parameter in module.parameters()}
+    return sum(parameter.numel() for parameter in parameters.values())
+
+
 def describe(values):
     return {
         "count": len(values), "mean": mean(values),
@@ -74,6 +80,21 @@ class PipelineProfiler:
         self.cue_encoder = cue_encoder
         self.device = device
         self.visual_transform = create_clip_transform()
+
+    def get_parameter_counts(self):
+        itm_model = self.retriever.itm_scorer.model if self.retriever.caption_sort_by == "itm" else None
+        components = {
+            "image_loading": (),
+            "visual_encoder": (self.visual_encoder,),
+            "retrieval_image_encoder": (self.retrieval_encoder.model.visual,),
+            "faiss_retrieval": (),
+            "blip_itm": (itm_model.vision_model, itm_model.text_encoder, itm_model.itm_head) if itm_model is not None else (),
+            "context_selection": (),
+            "cue_encoder": (self.cue_encoder.model,),
+            "cue_fusion": (self.model.visual_projector, self.model.cue_projector, self.model.fusion),
+            "caption_generation": (self.model.decoder,),
+        }
+        return {name: count_parameters(*modules) if modules else None for name, modules in components.items()}
 
     def measure(self, name, function, mode, stages, module=None, prepare=None):
         # Preprocessing belongs to encoder latency, but not to neural FLOPs.
@@ -308,6 +329,7 @@ def main(argv=None):
         "model_config": model_config, "inference_df": str(config.INFERENCE_DF_PATH),
         "images_dir": str(config.IMAGES_DIR), "vocab_path": str(config.VOCAB_PATH),
         "kb_index": str(config.I2T_KB_FAISS_INDEX_PATH), "kb_metadata": str(config.I2T_KB_METADATA_PATH),
+        "component_parameters": profiler.get_parameter_counts(),
         "encoders": {"visual": config.VISUAL_ENCODER_MODEL, "cue_text": config.VISUAL_ENCODER_MODEL,
                      "retrieval": config.RETRIEVAL_OPENCLIP_MODEL_ID,
                      "blip_itm": config.BLIP_ITM_MODEL_ID if profiler.retriever.itm_scorer is not None else None},
@@ -328,6 +350,7 @@ def main(argv=None):
                      "sort": config.TEXT_RAG_CAPTION_SORT_BY, "context_type": config.FUSION_CONTEXT_TYPE,
                      "cue_columns": list(config.FUSION_CUE_COLUMNS) if config.FUSION_CONTEXT_TYPE != "captions" else None},
         "measurement_scope": {
+            "parameters": "unique parameter elements per component, including frozen weights; excludes buffers; retrieval counts the OpenCLIP visual tower only; BLIP counts vision_model, text_encoder and itm_head only; skipped/non-neural stages are null",
             "flops": "ExtendedFlopCounterMode; per neural stage, including actual beam-search forwards; module values inclusive",
             "full_pipeline_flops": "Unavailable: FAISS and non-neural preprocessing/selection are not counted; not treated as zero",
             "latency": "serialized wall time; synchronize CUDA around neural stages; CPU-only stages use perf_counter without CUDA barriers; includes CPU work within each stage",
@@ -354,10 +377,12 @@ def main(argv=None):
     report["summary"] = summarize(report["flops_per_image"], report["latency_per_image"])
     report["status"] = "complete"
     args.output.write_text(json.dumps(report, ensure_ascii=False, indent=2), encoding="utf-8")
-    print(f"{'Component':30} {'GFLOPs/image':>14} {'ms/image':>14}")
+    print(f"{'Component':30} {'Params (M)':>14} {'GFLOPs/image':>14} {'ms/image':>14}")
     for name, values in report["summary"]["stages"].items():
+        count = report["component_parameters"][name]
+        params = f"{count/1e6:.4f}" if count is not None else "--"
         flops = f"{values['flops']['mean']/1e9:.4f}" if values["flops"] is not None else "--"
-        print(f"{name:30} {flops:>14} {values['latency_ms']['mean']:14.3f}")
+        print(f"{name:30} {params:>14} {flops:>14} {values['latency_ms']['mean']:14.3f}")
     print(f"Neural FLOPs/image: {report['summary']['neural_total_flops']['mean']/1e9:.4f} G")
     print(f"Instrumented end-to-end: {report['summary']['end_to_end_ms']['mean']:.3f} ms/image")
     print(f"Cross-pass workload mismatches: {len(report['summary']['workload_mismatch_imgids'])}")
