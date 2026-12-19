@@ -840,6 +840,36 @@ khi đo; log ghi rõ cache và cấu hình chạy. Phép biến đổi ảnh dù
 hiện có; cả hai encoder ảnh online dùng FP32 trên CUDA và CPU. Fusion/decoder vẫn
 theo cấu hình mixed precision của Accelerate.
 
+### Đo FLOPs và latency từng thành phần
+
+Chạy một process bằng `python`, không dùng multi-GPU Accelerate:
+
+```bash
+python script/semantic_cue_fusion/profile_flops.py
+```
+
+Script dùng checkpoint, vocabulary, KB, ảnh và `INFERENCE_DF_PATH` từ config.
+Mặc định lấy 100 ảnh đầu tiên, batch size 1, không dùng DataLoader workers và tắt
+cache cue embeddings. Đếm FLOPs trên 100 ảnh, warm-up 10 lượt không bật counter,
+rồi đo latency riêng trên cùng 100 ảnh. Có thể đổi số ảnh, warm-up và output:
+
+```bash
+python script/semantic_cue_fusion/profile_flops.py --num-images 100 --warmup-batches 10 --output flops_latency_profile.json
+```
+
+JSON mặc định lưu tại root project, gồm từng ảnh, từng khối, FLOPs theo module,
+operator chưa được counter xử lý, thống kê thời gian và kiểm tra workload giữa hai
+lượt đo. Projectors được tính trong fusion; decoder gồm beam search thực tế.
+FAISS chỉ đo latency của `normalize_L2 + index.search`; FLOPs ghi `null`, không
+cộng vào tổng FLOPs neural. Giá trị theo module có bao gồm module con, không cộng
+các cấp lại với nhau.
+
+Latency là wall time tuần tự, đồng bộ CUDA quanh các khối GPU; tổng thời gian
+bao gồm đọc ảnh, tiền xử lý, truyền dữ liệu và overhead đo. Không bao gồm load
+model/index, ghi JSON hoặc chấm metrics. Đây là phép đo batch size 1 có instrumentation,
+không phải throughput của inference nhiều GPU. FLOPs dùng quy ước tại
+[`FLOPS_COUNTING.md`](FLOPS_COUNTING.md); kiểm tra operators chưa được xử lý trước khi báo cáo.
+
 ## 10. Semantic Cue Fusion với memory bổ sung cho decoder
 
 Hai pipeline mới giữ bước fusion của Semantic Cue Fusion và ghép thêm một nguồn memory
