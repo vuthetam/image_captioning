@@ -121,24 +121,32 @@ class ProfileTests(unittest.TestCase):
                                       itm_scorer=TinyITM() if sort_by == "itm" else None)
 
     def test_profile_matches_production_retrieval_and_generation(self):
-        result = self.profiler.run_image(self.row, "flops")
+        with patch.object(self.profiler, "load_image", wraps=self.profiler.load_image) as load_image:
+            result = self.profiler.run_image(self.row, "flops")
+        load_image.assert_called_once_with(self.image_path)
         with torch.no_grad():
-            visual_pixels, retrieval_pixels = self.profiler.load_pixels(self.image_path)
+            with self.profiler.load_image(self.image_path) as image:
+                visual_pixels = self.profiler.visual_transform(image).unsqueeze(0)
+                retrieval_pixels = self.profiler.retrieval_encoder.preprocess(image).unsqueeze(0)
             records = self.profiler.retriever.retrieve(self.profiler.retrieval_encoder(retrieval_pixels), [self.image_path])[0]
             contexts = select_contexts(records)
             cues, mask = self.profiler.cue_encoder.encode([contexts])
             memory = self.model.encode_memory(self.profiler.visual_encoder(visual_pixels), cues, mask, include_cls_token=False)
-            expected_ids = beam_search(self.model.decoder, memory, self.vocab, beam_size=2, max_length=5)[0].tolist()
+            with script.ExtendedFlopCounterMode(display=False) as counter:
+                expected_sequences = beam_search(self.model.decoder, memory, self.vocab, beam_size=2, max_length=5)
+            expected_ids = expected_sequences[0].tolist()
+            expected_generation_flops = counter.get_breakdown()["total_flops"]
         self.assertEqual(result["contexts"], contexts)
         self.assertEqual(result["selected_candidate_positions"], [1, 2])
         self.assertEqual(result["token_ids"], expected_ids)
+        self.assertEqual(result["stages"]["caption_generation"]["total_flops"], expected_generation_flops)
         self.assertEqual(result["candidate_indices"], [0, 1, 2])
         self.assertTrue(result["decoder_input_shapes"])
         self.assertTrue(all(shape[0] == 2 for shape in result["decoder_input_shapes"]))
-        self.assertIsNone(result["stages"]["faiss_search"]["total_flops"])
+        self.assertIsNone(result["stages"]["faiss_retrieval"]["total_flops"])
         self.assertIsNone(result["full_pipeline_flops"])
         totals = []
-        for name in ("visual_encoder", "retrieval_image_encoder", "blip_itm", "cue_encoder", "cue_fusion", "decoder_beam_search"):
+        for name in ("visual_encoder", "retrieval_image_encoder", "blip_itm", "cue_encoder", "cue_fusion", "caption_generation"):
             stage = result["stages"][name]
             self.assertGreater(stage["total_flops"], 0, name)
             self.assertEqual(stage["total_flops"], stage["pytorch_flops"] + stage["additional_flops"])
@@ -149,6 +157,91 @@ class ProfileTests(unittest.TestCase):
         self.assertEqual(self.profiler.cue_encoder.cache, {})
         json.dumps(result)
 
+    def test_timing_includes_shared_loading_once_and_vocabulary_decoding(self):
+        clock = [0.0]
+        original_decode = self.vocab.decode
+        original_load_image = self.profiler.load_image
+
+        def load_image(path):
+            clock[0] += 10.0
+            return original_load_image(path)
+
+        def decode(token_ids, skip_special_tokens=False):
+            clock[0] += 0.25
+            return original_decode(token_ids, skip_special_tokens=skip_special_tokens)
+
+        with patch.object(script, "perf_counter", side_effect=lambda: clock[0]), \
+                patch.object(self.profiler, "load_image", side_effect=load_image) as load_call, \
+                patch.object(self.vocab, "decode", side_effect=decode) as decode_call:
+            result = self.profiler.run_image(self.row, "latency")
+        load_call.assert_called_once_with(self.image_path)
+        decode_call.assert_called_once_with(result["token_ids"], skip_special_tokens=True)
+        self.assertEqual(result["stages"]["caption_generation"]["latency_ms"], 250.0)
+        self.assertEqual(result["stages"]["image_loading"]["latency_ms"], 10000.0)
+        self.assertEqual(result["end_to_end_ms"], 10250.0)
+        self.assertEqual(result["caption"], " ".join(original_decode(result["token_ids"], skip_special_tokens=True)))
+
+    def test_itm_and_context_selection_have_separate_timers(self):
+        clock = [0.0]
+        original_score = self.profiler.retriever.itm_scorer.score_batch
+        original_select = script.select_contexts
+
+        def score(image_paths, caption_groups):
+            clock[0] += 0.125
+            return original_score(image_paths, caption_groups)
+
+        def select(*args, **kwargs):
+            clock[0] += 0.25
+            return original_select(*args, **kwargs)
+
+        with patch.object(script, "perf_counter", side_effect=lambda: clock[0]), \
+                patch.object(self.profiler.retriever.itm_scorer, "score_batch", side_effect=score) as score_call, \
+                patch.object(script, "select_contexts", side_effect=select) as select_call:
+            result = self.profiler.run_image(self.row, "latency")
+        score_call.assert_called_once()
+        select_call.assert_called_once()
+        self.assertEqual(result["stages"]["blip_itm"]["latency_ms"], 125.0)
+        self.assertEqual(result["stages"]["context_selection"]["latency_ms"], 250.0)
+        self.assertNotIn("context_reranking", result["stages"])
+        self.assertEqual(result["selected_candidate_positions"], [1, 2])
+
+    def test_encoder_timing_includes_preparation_but_flops_excludes_it(self):
+        encoder = nn.Linear(3, 2).eval()
+        clock = [0.0]
+        events = []
+
+        def prepare():
+            events.append("prepare")
+            clock[0] += 2.0
+            return torch.ones(1, 3) * 2
+
+        def forward(pixels):
+            events.append("forward")
+            clock[0] += 3.0
+            return encoder(pixels)
+
+        def now():
+            events.append("clock")
+            return clock[0]
+
+        with torch.no_grad():
+            pixels = prepare()
+            with script.ExtendedFlopCounterMode(display=False) as counter:
+                expected = encoder(pixels)
+            reference_flops = counter.get_breakdown()["total_flops"]
+            stages = {}
+            actual = self.profiler.measure("visual_encoder", forward, "flops", stages, encoder, prepare=prepare)
+            torch.testing.assert_close(actual, expected)
+            self.assertEqual(stages["visual_encoder"]["total_flops"], reference_flops)
+
+            events.clear()
+            with patch.object(script, "perf_counter", side_effect=now), \
+                    patch.object(script, "synchronize", side_effect=lambda device: events.append("synchronize")):
+                actual = self.profiler.measure("visual_encoder", forward, "latency", stages, encoder, prepare=prepare)
+            torch.testing.assert_close(actual, expected)
+            self.assertEqual(stages["visual_encoder"]["latency_ms"], 5000.0)
+            self.assertEqual(events, ["synchronize", "clock", "prepare", "forward", "synchronize", "clock"])
+
     def test_latency_and_warmup_disable_counter_and_keep_workload(self):
         flops = self.profiler.run_image(self.row, "flops")
         with patch.object(script, "ExtendedFlopCounterMode", side_effect=AssertionError("Counter enabled during timing")):
@@ -157,12 +250,12 @@ class ProfileTests(unittest.TestCase):
         self.assertEqual(warmup["token_ids"], flops["token_ids"])
         summary = script.summarize([flops], [latency])
         self.assertEqual(summary["workload_mismatch_imgids"], [])
-        self.assertIsNone(summary["stages"]["faiss_search"]["flops"])
+        self.assertIsNone(summary["stages"]["faiss_retrieval"]["flops"])
         self.assertIsNone(summary["end_to_end_ms"]["std_sample"])
         self.assertGreater(latency["end_to_end_ms"], 0)
         self.assertGreaterEqual(latency["end_to_end_ms"], sum(stage["latency_ms"] for stage in latency["stages"].values()))
         with patch.object(script, "synchronize", side_effect=AssertionError("CPU FAISS should not synchronize CUDA")):
-            self.profiler.measure("faiss_search", lambda: None, "latency", {})
+            self.profiler.measure("faiss_retrieval", lambda: None, "latency", {})
         changed = dict(latency, token_ids=[-1])
         self.assertEqual(script.summarize([flops], [changed])["workload_mismatch_imgids"], [7])
         with self.assertRaisesRegex(ValueError, "same nonempty image list"):
@@ -171,8 +264,10 @@ class ProfileTests(unittest.TestCase):
     def test_clip_sort_skips_itm_and_empty_cues_still_decode(self):
         self.profiler.retriever = self.retriever("clip")
         with patch.object(script.config, "FUSION_CONTEXT_TYPE", "captions,cues"):
-            result = self.profiler.run_image(self.row, "flops")
+            with patch.object(TinyITM, "score_batch", side_effect=AssertionError("CLIP sort must skip ITM")):
+                result = self.profiler.run_image(self.row, "flops")
             self.assertEqual(result["stages"]["blip_itm"]["status"], "skipped_clip_sort")
+            self.assertIsNone(result["stages"]["context_selection"]["total_flops"])
             self.assertEqual(result["selected_candidate_positions"], [0, 1])
             self.assertEqual(result["contexts"][-2:], ["A red dog.", "A green tree."])
         for column in CUE_COLUMNS:
@@ -206,6 +301,20 @@ class ProfileTests(unittest.TestCase):
         self.assertFalse(report["workload"]["cache"])
         self.assertEqual(len(report["flops_per_image"]), 1)
         self.assertEqual(len(report["latency_per_image"]), 1)
+        self.assertIn("image_loading", report["summary"]["stages"])
+        self.assertNotIn("image_loading_preprocessing", report["summary"]["stages"])
+        self.assertIn("faiss_retrieval", report["summary"]["stages"])
+        self.assertIn("caption_generation", report["summary"]["stages"])
+        self.assertIn("blip_itm", report["summary"]["stages"])
+        self.assertIn("context_selection", report["summary"]["stages"])
+        for name in ("query_preparation", "faiss_search", "metadata_lookup", "decoder_beam_search",
+                     "caption_formatting", "context_reranking"):
+            self.assertNotIn(name, report["summary"]["stages"])
+        self.assertIn("image_encoder_latency", report["measurement_scope"])
+        self.assertIn("faiss_retrieval", report["measurement_scope"])
+        self.assertIn("caption_generation", report["measurement_scope"])
+        self.assertIn("blip_itm", report["measurement_scope"])
+        self.assertIn("context_selection", report["measurement_scope"])
         self.assertEqual(report["summary"]["workload_mismatch_imgids"], [])
         self.assertIsNone(report["summary"]["full_pipeline_flops"])
         self.assertFalse((self.root / "predictions.json").exists())

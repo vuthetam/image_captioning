@@ -1,6 +1,7 @@
 """Profile online Semantic Cue Fusion FLOPs and serialized per-image latency."""
 
 import argparse
+from functools import partial
 import importlib.metadata
 import json
 import os
@@ -74,9 +75,13 @@ class PipelineProfiler:
         self.device = device
         self.visual_transform = create_clip_transform()
 
-    def measure(self, name, function, mode, stages, module=None):
+    def measure(self, name, function, mode, stages, module=None, prepare=None):
+        # Preprocessing belongs to encoder latency, but not to neural FLOPs.
+        if mode == "flops" and prepare is not None:
+            function = partial(function, prepare())
+            prepare = None
         if mode == "warmup":
-            return function()
+            return function(prepare()) if prepare is not None else function()
         if mode == "flops":
             if module is None:
                 output = function()
@@ -96,34 +101,32 @@ class PipelineProfiler:
             return output
 
         # CPU-only stages (especially FAISS) must not include CUDA barrier cost.
-        uses_cuda = module is not None or name == "image_loading_preprocessing"
+        uses_cuda = module is not None
         if uses_cuda:
             synchronize(self.device)
         started = perf_counter()
-        output = function()
+        output = function(prepare()) if prepare is not None else function()
         if uses_cuda:
             synchronize(self.device)
         stages[name] = {"latency_ms": (perf_counter() - started) * 1000}
         return output
 
-    def load_pixels(self, path):
-        with Image.open(path) as original, original.convert("RGB") as image:
-            visual_pixels = self.visual_transform(image).unsqueeze(0).to(self.device)
-            retrieval_pixels = self.retrieval_encoder.preprocess(image).unsqueeze(0).to(self.device)
-        return visual_pixels, retrieval_pixels
+    def load_image(self, path):
+        with Image.open(path) as original:
+            return original.convert("RGB")
 
-    def prepare_query(self, embeddings):
+    def retrieve_candidates(self, embeddings):
         features = np.array(embeddings.detach().float().cpu().numpy(), dtype=np.float32, copy=True)
         if features.shape != (1, self.retriever.index.d) or not np.isfinite(features).all():
             raise ValueError("Retrieval query must be finite and match the caption index.")
-        return features
 
-    def search(self, features):
         faiss.normalize_L2(features)
         _, indices = self.retriever.index.search(features, self.retriever.candidate_top_k)
         if (indices < 0).any() or (indices >= len(self.retriever.metadata)).any():
             raise ValueError("FAISS returned invalid caption indices.")
-        return indices[0]
+        indices = indices[0]
+        records = self.retriever.metadata.iloc[indices].to_dict("records")
+        return indices, records
 
     def choose_contexts(self, records, scores):
         order = rag_caption_order(len(records), self.retriever.caption_sort_by, scores)
@@ -143,19 +146,17 @@ class PipelineProfiler:
             synchronize(self.device)
         started = perf_counter() if mode == "latency" else None
 
-        visual_pixels, retrieval_pixels = self.measure(
-            "image_loading_preprocessing", lambda: self.load_pixels(path), mode, stages,
-        )
-        visual_features = self.measure(
-            "visual_encoder", lambda: self.visual_encoder(visual_pixels), mode, stages, self.visual_encoder,
-        )
-        embeddings = self.measure(
-            "retrieval_image_encoder", lambda: self.retrieval_encoder(retrieval_pixels), mode, stages, self.retrieval_encoder,
-        )
-        features = self.measure("query_preparation", lambda: self.prepare_query(embeddings), mode, stages)
-        indices = self.measure("faiss_search", lambda: self.search(features), mode, stages)
-        records = self.measure(
-            "metadata_lookup", lambda: self.retriever.metadata.iloc[indices].to_dict("records"), mode, stages,
+        with self.measure("image_loading", lambda: self.load_image(path), mode, stages) as image:
+            visual_features = self.measure(
+                "visual_encoder", lambda pixels: self.visual_encoder(pixels), mode, stages, self.visual_encoder,
+                prepare=lambda: self.visual_transform(image).unsqueeze(0).to(self.device),
+            )
+            embeddings = self.measure(
+                "retrieval_image_encoder", lambda pixels: self.retrieval_encoder(pixels), mode, stages, self.retrieval_encoder,
+                prepare=lambda: self.retrieval_encoder.preprocess(image).unsqueeze(0).to(self.device),
+            )
+        indices, records = self.measure(
+            "faiss_retrieval", lambda: self.retrieve_candidates(embeddings), mode, stages,
         )
         if self.retriever.caption_sort_by == "itm":
             captions = [record["caption"] for record in records]
@@ -185,24 +186,24 @@ class PipelineProfiler:
             input_ids = kwargs["input_ids"] if "input_ids" in kwargs else args[0]
             decoder_inputs.append(list(input_ids.shape))
 
+        def generate_caption():
+            sequences = beam_search(
+                self.model.decoder, memory, self.vocab,
+                beam_size=config.BEAM_SIZE, max_length=config.MAX_LENGTH,
+            )
+            token_ids = sequences[0].tolist()
+            words = self.vocab.decode(token_ids, skip_special_tokens=True)
+            return token_ids, " ".join(words)
+
         handle = self.model.decoder.register_forward_pre_hook(capture_decoder_input, with_kwargs=True) if mode != "warmup" else None
         try:
-            sequences = self.measure(
-                "decoder_beam_search", lambda: beam_search(
-                    self.model.decoder, memory, self.vocab,
-                    beam_size=config.BEAM_SIZE, max_length=config.MAX_LENGTH,
-                ), mode, stages, self.model.decoder,
+            token_ids, caption = self.measure(
+                "caption_generation", generate_caption, mode, stages, self.model.decoder,
             )
         finally:
             if handle is not None:
                 handle.remove()
 
-        def format_caption():
-            token_ids = sequences[0].tolist()
-            words = self.vocab.decode(token_ids, skip_special_tokens=True)
-            return token_ids, " ".join(words)
-
-        token_ids, caption = self.measure("caption_formatting", format_caption, mode, stages)
         elapsed_ms = (perf_counter() - started) * 1000 if started is not None else None
         return {
             "imgid": int(row.imgid), "filename": row.filename, "caption": caption, "token_ids": token_ids,
@@ -329,9 +330,15 @@ def main(argv=None):
         "measurement_scope": {
             "flops": "ExtendedFlopCounterMode; per neural stage, including actual beam-search forwards; module values inclusive",
             "full_pipeline_flops": "Unavailable: FAISS and non-neural preprocessing/selection are not counted; not treated as zero",
-            "latency": "serialized wall time; synchronize CUDA around neural stages and image transfers; CPU-only stages use perf_counter without CUDA barriers; includes CPU work within each stage",
-            "end_to_end": "instrumented wall time from image loading to caption formatting; includes stage synchronization and Python measurement overhead; excludes model/index loading and JSON writes",
-            "faiss_search": "CPU normalize_L2 plus index.search; excludes query transfer, metadata lookup and BLIP ITM",
+            "latency": "serialized wall time; synchronize CUDA around neural stages; CPU-only stages use perf_counter without CUDA barriers; includes CPU work within each stage",
+            "image_loading": "shared image decoding and RGB conversion, counted once; excludes encoder-specific preprocessing and device transfers",
+            "image_encoder_latency": "each image encoder includes its own preprocessing, device transfer and model forward",
+            "image_encoder_flops": "model forward only; encoder preprocessing and device transfers run outside the counter",
+            "caption_generation": "complete beam search with all decoder forwards, token-ID transfer to CPU, vocabulary lookup and caption formatting in one stage",
+            "end_to_end": "instrumented wall time from shared image loading through caption formatting; includes encoder preprocessing, transfers, stage synchronization and Python measurement overhead; excludes model/index loading and JSON writes",
+            "faiss_retrieval": "query transfer to CPU/NumPy, normalize_L2, index.search and metadata lookup; excludes retrieval image encoding and BLIP ITM",
+            "blip_itm": "image/text preparation and BLIP ITM scoring; skipped when sort=clip",
+            "context_selection": "caption sorting/top-k selection, context extraction and cue deduplication; CPU processing outside neural FLOP counts",
             "warmup": "counter disabled; same first images cycled; filesystem/OS caches are not flushed",
             "unhandled_ops": "Unregistered float-tensor operators; may include zero-arithmetic views/copies/lookup; inspect before publication",
         },

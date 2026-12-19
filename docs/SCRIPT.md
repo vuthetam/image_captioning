@@ -859,14 +859,27 @@ python script/semantic_cue_fusion/profile_flops.py --num-images 100 --warmup-bat
 
 JSON mặc định lưu tại root project, gồm từng ảnh, từng khối, FLOPs theo module,
 operator chưa được counter xử lý, thống kê thời gian và kiểm tra workload giữa hai
-lượt đo. Projectors được tính trong fusion; decoder gồm beam search thực tế.
-FAISS chỉ đo latency của `normalize_L2 + index.search`; FLOPs ghi `null`, không
-cộng vào tổng FLOPs neural. Giá trị theo module có bao gồm module con, không cộng
-các cấp lại với nhau.
+lượt đo. Projectors được tính trong fusion. `caption_generation` đo chung toàn bộ
+beam search (mọi lần chạy decoder), chuyển token IDs về CPU và giải mã thành câu.
+`faiss_retrieval` đo chung chuyển query sang CPU/NumPy, chuẩn hoá L2, FAISS search
+và lấy metadata trong một timer; không gồm OpenCLIP encoder hay BLIP ITM.
+FLOPs của hàng này ghi `null`, không cộng vào tổng FLOPs neural. Giá trị theo
+module có bao gồm module con, không cộng các cấp lại với nhau.
 
-Latency là wall time tuần tự, đồng bộ CUDA quanh các khối GPU; tổng thời gian
-bao gồm đọc ảnh, tiền xử lý, truyền dữ liệu và overhead đo. Không bao gồm load
-model/index, ghi JSON hoặc chấm metrics. Đây là phép đo batch size 1 có instrumentation,
+`blip_itm` đo riêng chuẩn bị ảnh/text và chấm điểm ITM; nếu sort bằng CLIP thì
+bỏ bước này. `context_selection` có timer riêng cho sort/chọn top-k captions và
+lấy/dedup context; FLOPs ghi `null` vì đây là xử lý CPU ngoài counter neural.
+
+`image_loading` đo đọc/giải mã ảnh và chuyển RGB dùng chung một lần cho hai
+encoder ảnh. Latency của `visual_encoder` và `retrieval_image_encoder` bao gồm
+tiền xử lý riêng, chuyển tensor lên device và forward của từng encoder. FLOPs
+của hai hàng này chỉ đếm forward mô hình; tiền xử lý chạy ngoài counter.
+
+Latency là wall time tuần tự, đồng bộ CUDA quanh các khối GPU; end-to-end tính
+từ khi đọc ảnh/chuyển RGB đến khi có câu caption, bao gồm tiền xử lý từng encoder,
+truyền dữ liệu và overhead đo. BLIP ITM tính cả phần đọc/chuẩn bị ảnh riêng trong
+`blip_itm`. Không bao gồm load model/index, ghi JSON hoặc chấm metrics.
+Đây là phép đo batch size 1 có instrumentation,
 không phải throughput của inference nhiều GPU. FLOPs dùng quy ước tại
 [`FLOPS_COUNTING.md`](FLOPS_COUNTING.md); kiểm tra operators chưa được xử lý trước khi báo cáo.
 
