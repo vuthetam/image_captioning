@@ -148,6 +148,10 @@ TEST_I2I_PATH = RAG_CONTEXTS_DIR / "test_i2i.parquet"
 RESULT_DIR = Path(os.getenv("RESULT_DIR", str(ARTIFACTS_DIR / "results" / f"seed_{SEED}" / RUN_MODE)))
 safe_mkdir(RESULT_DIR)
 PREDICTIONS_PATH = RESULT_DIR / "predictions.json"
+BASELINE_PREDICTIONS_PATH = Path(os.getenv(
+    "BASELINE_PREDICTIONS_PATH",
+    str(ARTIFACTS_DIR / "results" / f"seed_{SEED}" / f"baseline_{SEED}" / "predictions.json"),
+))
 METRICS_PATH = RESULT_DIR / "metrics.json"
 CHAIR_DETAILS_PATH = RESULT_DIR / "chair_details.json"
 CHAIR_CACHE_PATH = ARTIFACTS_DIR / "chair" / "opera_cli.pkl"

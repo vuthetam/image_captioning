@@ -66,4 +66,4 @@ for filename in [
 
     assert zipfile.is_zipfile(jar_path), f"Invalid JAR: {jar_path}"
 
-print("Đã chuẩn bị Java 11 và tài nguyên cho CHAIR, SPICE.")
+print("Java 11 and resources for CHAIR and SPICE are ready.")
