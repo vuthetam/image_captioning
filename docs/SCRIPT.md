@@ -571,10 +571,12 @@ Các biến được định nghĩa trong `src/shared/config.py`:
 | `IMAGES_PATH` | `dataset/mscoco/images` |
 | `ARTIFACTS_DIR` | `artifacts` |
 | `VISUAL_FEATURES_DIR` | `artifacts/visual_features` |
-| `CHECKPOINTS_DIR` | `checkpoints` |
+| `CHECKPOINTS_DIR` | `artifacts/checkpoints` |
 | `RUN_MODE` | `baseline` |
 
 Có thể ghi đè bằng biến môi trường hoặc file `.env`.
+Checkpoint của mỗi lần chạy nằm trong `CHECKPOINTS_DIR/seed_<SEED>/<RUN_MODE>/`.
+`CHECKPOINTS_DIR` là thư mục gốc; thư mục seed và run mode được nối tự động.
 
 ## 9. Semantic Cue Fusion: fusion patch ảnh với cues
 
@@ -822,7 +824,7 @@ Với MSCOCO test mặc định, chấm điểm bằng `python script/shared/eva
 
 Đường dẫn đọc trực tiếp từ config: `INFERENCE_DF_PATH`, `IMAGES_DIR`,
 `BEST_CHECKPOINT_PATH` và `PREDICTIONS_PATH`. Checkpoint nằm tại
-`CHECKPOINTS_DIR/RUN_MODE/best_checkpoint.pth`; predictions nằm trong `RESULT_DIR`.
+`CHECKPOINTS_DIR/seed_<SEED>/<RUN_MODE>/best_checkpoint.pth`; predictions nằm trong `RESULT_DIR`.
 Chỉ dùng `--log-path` nếu cần đổi nơi ghi log. Predictions có `imgid`, `caption`,
 và chỉ thêm `cocoid` khi test dataframe có cột đó.
 Env chọn dataframe là `INFERENCE_DF_PATH`; thư mục ảnh dùng lại `IMAGES_PATH` có sẵn,
@@ -1389,7 +1391,7 @@ python script/shared/evaluate.py
 ```
 
 `train_save_epochs.py` train từ đầu, in train loss và lưu `epoch_01.pth`,
-`epoch_02.pth`, ... trong `checkpoints/<RUN_MODE>/`. Mỗi file lưu trọng số model,
+`epoch_02.pth`, ... trong `artifacts/checkpoints/seed_<SEED>/<RUN_MODE>/` theo cấu hình mặc định. Mỗi file lưu trọng số model,
 epoch, train loss, cấu hình model/retrieval, vocabulary và seed. Quy trình này bỏ
 validation loss, optimizer/scheduler trong checkpoint và `last_checkpoint.pth`.
 Các file trọng số dùng được để khởi tạo giai đoạn fine-tune hoặc học tăng cường.

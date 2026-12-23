@@ -6,7 +6,7 @@ from pathlib import Path
 
 import pandas as pd
 
-PROJECT_ROOT = Path(__file__).resolve().parents[2]
+ROOT_DIR = Path(__file__).resolve().parents[2]
 
 
 def build_test_dataframe(dataset_path: Path) -> pd.DataFrame:
@@ -43,7 +43,7 @@ def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--dataset-path", type=Path, required=True, help="Path to dataset_flickr30k.json.")
     parser.add_argument("--output-path", type=Path,
-                        default=PROJECT_ROOT / "artifacts" / "splits" / "flickr30k_test_df.parquet",
+                        default=ROOT_DIR / "artifacts" / "splits" / "flickr30k_test_df.parquet",
                         help="Output parquet path (default: artifacts/splits/flickr30k_test_df.parquet).")
     args = parser.parse_args(argv)
 

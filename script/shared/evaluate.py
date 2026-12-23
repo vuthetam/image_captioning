@@ -4,9 +4,9 @@ import subprocess
 import sys
 from pathlib import Path
 
-PROJECT_ROOT = Path(__file__).resolve().parents[2]
-if str(PROJECT_ROOT) not in sys.path:
-    sys.path.insert(0, str(PROJECT_ROOT))
+ROOT_DIR = Path(__file__).resolve().parents[2]
+if str(ROOT_DIR) not in sys.path:
+    sys.path.insert(0, str(ROOT_DIR))
 
 from src.shared.metrics import compute_metrics
 from src.shared.config import (
@@ -32,7 +32,7 @@ def main(argv=None):
         CHAIR_DETAILS_PATH.parent.mkdir(parents=True, exist_ok=True)
         subprocess.run(
             [
-                sys.executable, str(PROJECT_ROOT / "third_party/opera/chair.py"),
+                sys.executable, str(ROOT_DIR / "third_party/opera/chair.py"),
                 "--cap_file", str(PREDICTIONS_PATH),
                 "--image_id_key", "cocoid", "--caption_key", "caption",
                 "--coco_path", str(COCO_ANNOTATIONS_DIR),

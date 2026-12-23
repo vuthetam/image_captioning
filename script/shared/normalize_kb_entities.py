@@ -14,9 +14,9 @@ import pyarrow as pa
 import pyarrow.parquet as pq
 from tqdm.auto import tqdm
 
-PROJECT_ROOT = Path(__file__).resolve().parents[2]
-if str(PROJECT_ROOT) not in sys.path:
-    sys.path.insert(0, str(PROJECT_ROOT))
+ROOT_DIR = Path(__file__).resolve().parents[2]
+if str(ROOT_DIR) not in sys.path:
+    sys.path.insert(0, str(ROOT_DIR))
 
 from src.shared.config import I2T_KB_METADATA_PATH
 from src.shared.knowledge_graph import GraphLinearizer
@@ -80,7 +80,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--metadata", type=Path, default=I2T_KB_METADATA_PATH)
     parser.add_argument("--output-metadata", type=Path)
-    parser.add_argument("--aliases", type=Path, default=PROJECT_ROOT / "src/shared/entity_aliases.json")
+    parser.add_argument("--aliases", type=Path, default=ROOT_DIR / "src/shared/entity_aliases.json")
     parser.add_argument("--batch-size", type=int, default=512)
     args = parser.parse_args()
 

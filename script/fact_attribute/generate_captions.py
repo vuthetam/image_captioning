@@ -7,9 +7,9 @@ import pandas as pd
 from accelerate import Accelerator
 from torch.utils.data import DataLoader
 
-PROJECT_ROOT = Path(__file__).resolve().parents[2]
-if str(PROJECT_ROOT) not in sys.path:
-    sys.path.insert(0, str(PROJECT_ROOT))
+ROOT_DIR = Path(__file__).resolve().parents[2]
+if str(ROOT_DIR) not in sys.path:
+    sys.path.insert(0, str(ROOT_DIR))
 
 from src.fact_attribute.dataset import RAGFeatureDataset
 from src.fact_token.dataset import collate_cue_batch

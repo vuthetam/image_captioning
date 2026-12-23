@@ -9,9 +9,9 @@ import torch
 from accelerate import Accelerator
 from torch.utils.data import DataLoader
 
-PROJECT_ROOT = Path(__file__).resolve().parents[2]
-if str(PROJECT_ROOT) not in sys.path:
-    sys.path.insert(0, str(PROJECT_ROOT))
+ROOT_DIR = Path(__file__).resolve().parents[2]
+if str(ROOT_DIR) not in sys.path:
+    sys.path.insert(0, str(ROOT_DIR))
 
 from src.shared.cues.dataset import RAGFeatureDataset, collate_cue_batch
 from src.shared.cues.encoder import CachedCLIPCueEncoder
@@ -82,7 +82,7 @@ def main() -> None:
         PREDICTIONS_PATH.write_text(json.dumps(predictions, ensure_ascii=False, indent=2), encoding="utf-8")
         accelerator.print(f"Saved {len(predictions):,} captions to {PREDICTIONS_PATH}")
         save_inference_log(
-            PROJECT_ROOT / "inference_log.json",
+            ROOT_DIR / "inference_log.json",
             metadata={
                 "pipeline": "fact_fusion_token_bias", "run_mode": RUN_MODE, "seed": SEED,
                 "checkpoint_path": str(BEST_CHECKPOINT_PATH), "checkpoint_epoch": epoch,
@@ -106,7 +106,7 @@ def main() -> None:
             },
             total_generation_seconds=total_generation_seconds, num_images=len(captions),
         )
-        accelerator.print(f"Generation time={total_generation_seconds:.3f}s; log={PROJECT_ROOT / 'inference_log.json'}")
+        accelerator.print(f"Generation time={total_generation_seconds:.3f}s; log={ROOT_DIR / 'inference_log.json'}")
     accelerator.wait_for_everyone()
     sys.stdout.flush()
     os._exit(0)

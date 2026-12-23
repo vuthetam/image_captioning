@@ -9,9 +9,9 @@ import torch
 from accelerate import Accelerator
 from torch.utils.data import DataLoader
 
-PROJECT_ROOT = Path(__file__).resolve().parents[2]
-if str(PROJECT_ROOT) not in sys.path:
-    sys.path.insert(0, str(PROJECT_ROOT))
+ROOT_DIR = Path(__file__).resolve().parents[2]
+if str(ROOT_DIR) not in sys.path:
+    sys.path.insert(0, str(ROOT_DIR))
 
 from src.baseline.dataset import FeatureCaptionDataset
 from src.baseline.engine import train_one_epoch
@@ -74,7 +74,7 @@ def main() -> None:
         f"trainable params={sum(parameter.numel() for parameter in trainable_parameters(model)):,}"
     )
     training_log = TrainingLog(
-        PROJECT_ROOT / "training_log.json",
+        ROOT_DIR / "training_log.json",
         metadata={
             "run_mode": RUN_MODE, "seed": SEED, "model_config": model_config,
             "training_config": {

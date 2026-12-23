@@ -144,13 +144,13 @@ class CheckpointSelectionTests(unittest.TestCase):
                     common["FUSION_CONTEXT_TYPE"] = context_type
                     common["FUSION_CUE_TYPES"] = cue_types
                     common["FUSION_CUE_COLUMNS"] = tuple(cue_column_by_type[cue_type] for cue_type in cue_types)
-                training = dict(common, PROJECT_ROOT=root, NUM_EPOCHS=1, RUN_CHECKPOINT_DIR=root / "checkpoints",
+                training = dict(common, ROOT_DIR=root, NUM_EPOCHS=1, RUN_CHECKPOINT_DIR=root / "checkpoints",
                                 TRAIN_DF_PATH=split, TRAIN_I2T_PATH=context, TRAIN_VISUAL_FEATURES_PATH=features)
                 selection = {name: value for name, value in common.items() if hasattr(select, name)}
                 selection.update(BEAM_SIZE=2, RUN_CHECKPOINT_DIR=training["RUN_CHECKPOINT_DIR"],
                                  BEST_CHECKPOINT_PATH=root / "best.pth", VAL_GROUPED_DF_PATH=grouped_path,
                                  VAL_I2T_PATH=context, VAL_VISUAL_FEATURES_PATH=features)
-                generation = dict(common, PROJECT_ROOT=root, BEAM_SIZE=2, BEST_CHECKPOINT_PATH=root / "best.pth",
+                generation = dict(common, ROOT_DIR=root, BEAM_SIZE=2, BEST_CHECKPOINT_PATH=root / "best.pth",
                                   PREDICTIONS_PATH=root / "predictions.json", TEST_DF_PATH=grouped_path,
                                   TEST_I2T_PATH=context, TEST_VISUAL_FEATURES_PATH=features)
                 for module, settings in [(train, training), (select, selection), (generate, generation)]:

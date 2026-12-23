@@ -11,9 +11,9 @@ from statistics import mean, stdev
 import sys
 from time import perf_counter
 
-PROJECT_ROOT = Path(__file__).resolve().parents[2]
-if str(PROJECT_ROOT) not in sys.path:
-    sys.path.insert(0, str(PROJECT_ROOT))
+ROOT_DIR = Path(__file__).resolve().parents[2]
+if str(ROOT_DIR) not in sys.path:
+    sys.path.insert(0, str(ROOT_DIR))
 
 import faiss
 import numpy as np
@@ -296,7 +296,7 @@ def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--num-images", type=int, default=100, help="Images in each pass, with batch size 1 (default: 100).")
     parser.add_argument("--warmup-batches", type=int, default=10, help="Warm-up images before timing (default: 10).")
-    parser.add_argument("--output", type=Path, default=PROJECT_ROOT / "flops_latency_profile.json", help="JSON report path.")
+    parser.add_argument("--output", type=Path, default=ROOT_DIR / "flops_latency_profile.json", help="JSON report path.")
     args = parser.parse_args(argv)
     if args.num_images < 1 or args.warmup_batches < 0:
         raise ValueError("num-images must be positive and warmup-batches must be nonnegative.")

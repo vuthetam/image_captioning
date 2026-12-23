@@ -12,9 +12,9 @@ from accelerate import Accelerator
 from accelerate.utils import InitProcessGroupKwargs
 from torch.utils.data import DataLoader
 
-PROJECT_ROOT = Path(__file__).resolve().parents[2]
-if str(PROJECT_ROOT) not in sys.path:
-    sys.path.insert(0, str(PROJECT_ROOT))
+ROOT_DIR = Path(__file__).resolve().parents[2]
+if str(ROOT_DIR) not in sys.path:
+    sys.path.insert(0, str(ROOT_DIR))
 
 from src.semantic_cue_fusion_type.inference_online import (
     OnlineImageTransform, generate_captions_online,
@@ -42,7 +42,7 @@ from src.shared.vocabulary import Vocabulary
 
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--log-path", type=Path, default=PROJECT_ROOT / "inference_log.json")
+    parser.add_argument("--log-path", type=Path, default=ROOT_DIR / "inference_log.json")
     parser.add_argument("--use-cache", action=argparse.BooleanOptionalAction, default=False,
                         help="Reuse cue embeddings between batches (default: disabled).")
     args = parser.parse_args(argv)

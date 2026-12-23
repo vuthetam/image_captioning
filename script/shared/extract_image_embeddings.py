@@ -10,9 +10,9 @@ from tqdm.auto import tqdm
 import h5py
 
 # Đảm bảo import được src
-PROJECT_ROOT = Path(__file__).resolve().parents[2]
-if str(PROJECT_ROOT) not in sys.path:
-    sys.path.insert(0, str(PROJECT_ROOT))
+ROOT_DIR = Path(__file__).resolve().parents[2]
+if str(ROOT_DIR) not in sys.path:
+    sys.path.insert(0, str(ROOT_DIR))
 
 from src.shared.encoder import CLIPImageEmbeddingEncoder
 
