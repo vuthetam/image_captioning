@@ -1,0 +1,29 @@
+# GPU: choose the matching CUDA build of torch/torchvision.
+torch==2.6.0
+torchvision==0.21.0
+
+accelerate
+transformers==5.17.0
+huggingface-hub
+
+numpy
+pandas
+pyarrow
+h5py
+Pillow
+python-dotenv
+tqdm
+
+open_clip_torch
+faiss-cpu
+
+FactualSceneGraph==0.7.3
+simplenlg
+sentencepiece
+
+pycocoevalcap
+nltk
+
+matplotlib
+
+# Metrics also need Java and NLTK data; see setup_kaggle_metrics.py.
