@@ -148,7 +148,7 @@ class CheckpointSelectionTests(unittest.TestCase):
                                 TRAIN_DF_PATH=split, TRAIN_I2T_PATH=context, TRAIN_VISUAL_FEATURES_PATH=features)
                 selection = {name: value for name, value in common.items() if hasattr(select, name)}
                 selection.update(BEAM_SIZE=2, RUN_CHECKPOINT_DIR=training["RUN_CHECKPOINT_DIR"],
-                                 BEST_CHECKPOINT_PATH=root / "best.pth", VAL_GROUPED_DF_PATH=grouped_path,
+                                 BEST_CHECKPOINT_PATH=root / "best.pth", VAL_DF_PATH=grouped_path,
                                  VAL_I2T_PATH=context, VAL_VISUAL_FEATURES_PATH=features)
                 generation = dict(common, ROOT_DIR=root, BEAM_SIZE=2, BEST_CHECKPOINT_PATH=root / "best.pth",
                                   PREDICTIONS_PATH=root / "predictions.json", TEST_DF_PATH=grouped_path,

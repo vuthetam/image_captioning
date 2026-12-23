@@ -23,7 +23,7 @@ if str(ROOT_DIR) not in sys.path:
 
 from src.shared.config import (
     TRAIN_I2T_PATH, VAL_I2T_PATH, TEST_I2T_PATH,
-    TRAIN_DF_PATH, VAL_DF_PATH, TEST_DF_PATH, IMAGES_DIR,
+    TRAIN_DF_PATH, VAL_CAPTION_DF_PATH, TEST_DF_PATH, IMAGES_DIR,
     BLIP_ITM_MODEL_ID, BLIP_ITM_IMAGE_BATCH_SIZE, RETRIEVAL_OPENCLIP_MODEL_ID,
 )
 from src.shared.blip_itm import BlipITMScorer
@@ -178,7 +178,7 @@ def main():
     state = PartialState(timeout=timedelta(hours=24))
     splits = [
         (TRAIN_DF_PATH, TRAIN_I2T_PATH),
-        (VAL_DF_PATH, VAL_I2T_PATH),
+        (VAL_CAPTION_DF_PATH, VAL_I2T_PATH),
         (TEST_DF_PATH, TEST_I2T_PATH),
     ]
     for split_path, output_parquet_path in splits:

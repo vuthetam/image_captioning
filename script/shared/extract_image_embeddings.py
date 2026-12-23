@@ -19,7 +19,7 @@ from src.shared.encoder import CLIPImageEmbeddingEncoder
 
 # Đảm bảo import được src
 from src.shared.config import (
-    TRAIN_DF_PATH, VAL_DF_PATH, TEST_DF_PATH,
+    TRAIN_DF_PATH, VAL_CAPTION_DF_PATH, TEST_DF_PATH,
     TRAIN_IMAGE_EMBEDDINGS_PATH, VAL_IMAGE_EMBEDDINGS_PATH, TEST_IMAGE_EMBEDDINGS_PATH,
     IMAGES_DIR,
     RETRIEVAL_OPENCLIP_MODEL_ID,
@@ -106,7 +106,7 @@ def main():
     
     datasets = [
         (TRAIN_DF_PATH, TRAIN_IMAGE_EMBEDDINGS_PATH),
-        (VAL_DF_PATH, VAL_IMAGE_EMBEDDINGS_PATH),
+        (VAL_CAPTION_DF_PATH, VAL_IMAGE_EMBEDDINGS_PATH),
         (TEST_DF_PATH, TEST_IMAGE_EMBEDDINGS_PATH)
     ]
     

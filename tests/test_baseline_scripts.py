@@ -55,7 +55,7 @@ class BaselineScriptTests(unittest.TestCase):
                              RUN_CHECKPOINT_DIR=root / "checkpoints", TRAIN_DF_PATH=split,
                              TRAIN_VISUAL_FEATURES_PATH=features)),
                 (select, dict(common, BEAM_SIZE=2, RUN_CHECKPOINT_DIR=root / "checkpoints",
-                              BEST_CHECKPOINT_PATH=root / "best.pth", VAL_GROUPED_DF_PATH=grouped,
+                              BEST_CHECKPOINT_PATH=root / "best.pth", VAL_DF_PATH=grouped,
                               VAL_VISUAL_FEATURES_PATH=features)),
                 (generate, dict(common, **architecture, ROOT_DIR=root, RUN_MODE="baseline_test", BEAM_SIZE=2,
                                 BEST_CHECKPOINT_PATH=root / "best.pth", PREDICTIONS_PATH=root / "predictions.json",

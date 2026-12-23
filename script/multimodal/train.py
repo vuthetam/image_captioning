@@ -40,7 +40,7 @@ from src.shared.config import (
     TRAIN_I2T_PATH,
     TRAIN_I2I_PATH,
     TRAIN_VISUAL_FEATURES_PATH,
-    VAL_DF_PATH,
+    VAL_CAPTION_DF_PATH,
     VAL_I2T_PATH,
     VAL_I2I_PATH,
     VAL_VISUAL_FEATURES_PATH,
@@ -69,7 +69,7 @@ def main(no_input_image: bool = False) -> None:
     log_reproducibility(accelerator, SEED)
 
     train_df = pd.read_parquet(TRAIN_DF_PATH)
-    val_df = pd.read_parquet(VAL_DF_PATH)
+    val_df = pd.read_parquet(VAL_CAPTION_DF_PATH)
     vocab = Vocabulary.load(VOCAB_PATH)
     train_dataset = RAGFeatureCaptionDataset(
         df=train_df,

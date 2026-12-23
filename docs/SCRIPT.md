@@ -31,7 +31,7 @@ python script/shared/preprocess_mscoco.py
 Script đọc `dataset_coco.json`, tách dữ liệu thành train/validation/test và tạo:
 
 - `artifacts/splits/train_df.parquet`
-- `artifacts/splits/val_df.parquet`
+- `artifacts/splits/val_caption_df.parquet`
 - `artifacts/splits/test_df.parquet`
 
 Cả ba split giữ `imgid` nội bộ và bổ sung `cocoid` (COCO image ID) từ JSON gốc.
@@ -300,9 +300,9 @@ Tiến trình được in thành từng dòng có nhãn rank, không dùng vị 
 để tránh che mất tiến trình rank khác khi chạy qua notebook.
 Kết quả hoàn chỉnh lưu vào:
 
-- `artifacts/<retrieval-model-id>/rag_contexts/train_i2t.parquet`
-- `artifacts/<retrieval-model-id>/rag_contexts/val_i2t.parquet`
-- `artifacts/<retrieval-model-id>/rag_contexts/test_i2t.parquet`
+- `artifacts/<retrieval-model-id>/rag_contexts/train_i2t_contexts.parquet`
+- `artifacts/<retrieval-model-id>/rag_contexts/val_i2t_contexts.parquet`
+- `artifacts/<retrieval-model-id>/rag_contexts/test_i2t_contexts.parquet`
 
 Đầu vào gồm `train_image_embeddings.h5`, `val_image_embeddings.h5`,
 `test_image_embeddings.h5` trong `IMAGE_EMBEDDINGS_DIR`, cùng `kb_i2t_index.faiss`
@@ -321,7 +321,7 @@ Với KB mới, kết quả còn giữ `attributes`, `triplets`,
 Script vẫn đọc được KB cũ chưa có các cột bổ sung.
 
 BLIP cần ảnh gốc tại `IMAGES_PATH / filepath / filename`. Đường dẫn được tra từ
-`imgid`, `filepath`, `filename` trong `train_df.parquet`, `val_df.parquet` và
+`imgid`, `filepath`, `filename` trong `train_df.parquet`, `val_caption_df.parquet` và
 `test_df.parquet`; không dùng caption tham chiếu của validation/test để chấm điểm.
 Các dependency cần cho bước này: `torch`, `transformers`, `open_clip_torch`, `accelerate`, `Pillow`,
 `faiss-cpu`, `h5py`, `numpy`, `pandas`, `pyarrow`, `tqdm` và `python-dotenv`.
@@ -1342,9 +1342,9 @@ bằng CIDEr. Đặt `RUN_MODE` riêng cho mỗi pipeline và seed, dùng cùng 
 train, chọn checkpoint và generate test. Script train mới yêu cầu thư mục chưa có
 `epoch_*.pth` để tránh trộn trọng số từ các lần chạy khác nhau.
 
-Preprocessing tạo cả `val_df.parquet` và `val_grouped_df.parquet`. Grouped validation
+Preprocessing tạo cả `val_caption_df.parquet` và `val_df.parquet`. Grouped validation
 có một dòng cho mỗi ảnh, giữ đủ `all_raws`, `all_tokens` và `cocoid`, cùng schema với
-test. Đường dẫn dùng `VAL_GROUPED_DF_PATH` trong config.
+test. Đường dẫn dùng `VAL_DF_PATH` trong config.
 
 Với Baseline, đặt `RUN_MODE` riêng (ví dụ `baseline_cider_42`), `SEED` và `VOCAB_PATH`
 phù hợp, rồi chạy:

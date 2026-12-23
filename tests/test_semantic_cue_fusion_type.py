@@ -245,7 +245,7 @@ class TypedCueTests(unittest.TestCase):
                                 TRAIN_DF_PATH=split, TRAIN_I2T_PATH=context, TRAIN_VISUAL_FEATURES_PATH=features)
                 selection = {name: value for name, value in common.items() if hasattr(select, name)}
                 selection.update(BEAM_SIZE=2, RUN_CHECKPOINT_DIR=root / "checkpoints", BEST_CHECKPOINT_PATH=root / "best.pth",
-                                 VAL_GROUPED_DF_PATH=grouped, VAL_I2T_PATH=context, VAL_VISUAL_FEATURES_PATH=features)
+                                 VAL_DF_PATH=grouped, VAL_I2T_PATH=context, VAL_VISUAL_FEATURES_PATH=features)
                 generation = dict(common, ROOT_DIR=root, BEAM_SIZE=2, BEST_CHECKPOINT_PATH=root / "best.pth",
                                   PREDICTIONS_PATH=root / "predictions.json", TEST_DF_PATH=grouped,
                                   TEST_I2T_PATH=context, TEST_VISUAL_FEATURES_PATH=features)
@@ -309,7 +309,7 @@ class TypedCueTests(unittest.TestCase):
                 VISUAL_ENCODER_MODEL="test/clip", VOCAB_PATH=vocab.save(root / "vocab.json"),
                 TEXT_RAG_CAPTION_SORT_BY="itm", TOP_K_CAPTIONS=2, FUSION_CONTEXT_TYPE="cues",
                 FUSION_CUE_COLUMNS=CUE_COLUMNS, FUSION_CUE_TYPES=("objects", "attributes", "triplets"),
-                TRAIN_DF_PATH=split, VAL_DF_PATH=split, TRAIN_I2T_PATH=context, VAL_I2T_PATH=context,
+                TRAIN_DF_PATH=split, VAL_CAPTION_DF_PATH=split, TRAIN_I2T_PATH=context, VAL_I2T_PATH=context,
                 TRAIN_VISUAL_FEATURES_PATH=features, VAL_VISUAL_FEATURES_PATH=features,
                 BEST_CHECKPOINT_PATH=root / "best.pth", LAST_CHECKPOINT_PATH=root / "last.pth",
             ))

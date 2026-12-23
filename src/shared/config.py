@@ -52,8 +52,8 @@ COCO_ANNOTATIONS_DIR = Path(os.getenv("COCO_ANNOTATIONS_DIR", str(DATASET_COCO_P
 SPLITS_DIR = ARTIFACTS_DIR / "splits"
 safe_mkdir(SPLITS_DIR)
 TRAIN_DF_PATH = SPLITS_DIR / "train_df.parquet"
+VAL_CAPTION_DF_PATH = SPLITS_DIR / "val_caption_df.parquet"
 VAL_DF_PATH = SPLITS_DIR / "val_df.parquet"
-VAL_GROUPED_DF_PATH = SPLITS_DIR / "val_grouped_df.parquet"
 TEST_DF_PATH = SPLITS_DIR / "test_df.parquet"
 
 # Online inference can use another dataframe; images are under IMAGES_DIR.
@@ -103,12 +103,12 @@ I2I_KB_METADATA_PATH = KB_DIR / "kb_i2i_metadata.parquet"
 RAG_CONTEXTS_SUBDIR = os.getenv("RAG_CONTEXTS_SUBDIR", "rag_contexts")
 RAG_CONTEXTS_DIR = ARTIFACTS_DIR / RETRIEVAL_SAFE_NAME / RAG_CONTEXTS_SUBDIR
 safe_mkdir(RAG_CONTEXTS_DIR)
-TRAIN_I2T_PATH = RAG_CONTEXTS_DIR / "train_i2t.parquet"
-VAL_I2T_PATH = RAG_CONTEXTS_DIR / "val_i2t.parquet"
-TEST_I2T_PATH = RAG_CONTEXTS_DIR / "test_i2t.parquet"
-TRAIN_I2I_PATH = RAG_CONTEXTS_DIR / "train_i2i.parquet"
-VAL_I2I_PATH = RAG_CONTEXTS_DIR / "val_i2i.parquet"
-TEST_I2I_PATH = RAG_CONTEXTS_DIR / "test_i2i.parquet"
+TRAIN_I2T_PATH = RAG_CONTEXTS_DIR / "train_i2t_contexts.parquet"
+VAL_I2T_PATH = RAG_CONTEXTS_DIR / "val_i2t_contexts.parquet"
+TEST_I2T_PATH = RAG_CONTEXTS_DIR / "test_i2t_contexts.parquet"
+TRAIN_I2I_PATH = RAG_CONTEXTS_DIR / "train_i2i_contexts.parquet"
+VAL_I2I_PATH = RAG_CONTEXTS_DIR / "val_i2i_contexts.parquet"
+TEST_I2I_PATH = RAG_CONTEXTS_DIR / "test_i2i_contexts.parquet"
 
 # ==========================================
 # 6. CHECKPOINTS & EVALUATION OUTPUTS

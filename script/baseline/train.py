@@ -29,7 +29,7 @@ from src.shared.config import (
     NUM_WORKERS,
     TRAIN_DF_PATH,
     TRAIN_VISUAL_FEATURES_PATH,
-    VAL_DF_PATH,
+    VAL_CAPTION_DF_PATH,
     VAL_VISUAL_FEATURES_PATH,
     VOCAB_PATH,
     WEIGHT_DECAY,
@@ -56,7 +56,7 @@ def main() -> None:
     log_reproducibility(accelerator, SEED)
 
     train_df = pd.read_parquet(TRAIN_DF_PATH)
-    val_df = pd.read_parquet(VAL_DF_PATH)
+    val_df = pd.read_parquet(VAL_CAPTION_DF_PATH)
     vocab = Vocabulary.load(VOCAB_PATH)
 
     train_dataset = FeatureCaptionDataset(

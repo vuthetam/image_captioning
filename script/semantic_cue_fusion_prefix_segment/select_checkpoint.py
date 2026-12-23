@@ -21,7 +21,7 @@ from src.shared.config import (
     SEED, VOCAB_PATH, MAX_CUE_PREFIX_LENGTH,
     BATCH_SIZE, BEAM_SIZE, BEST_CHECKPOINT_PATH, RUN_CHECKPOINT_DIR,
     CUE_TEXT_BATCH_SIZE, MAX_LENGTH, NUM_WORKERS,
-    VAL_GROUPED_DF_PATH, VAL_I2T_PATH, VAL_VISUAL_FEATURES_PATH,
+    VAL_DF_PATH, VAL_I2T_PATH, VAL_VISUAL_FEATURES_PATH,
     TEXT_RAG_CAPTION_SORT_BY, TOP_K_CAPTIONS, VISUAL_ENCODER_MODEL,
 )
 from src.shared.utils import log_reproducibility, setup_reproducibility
@@ -40,7 +40,7 @@ def main() -> None:
     vocab = Vocabulary.load(VOCAB_PATH)
     if "<sep>" not in vocab.stoi or "<sep>" not in vocab.special_tokens:
         raise ValueError("Prefix vocabulary must contain the SEP special token.")
-    val_df = pd.read_parquet(VAL_GROUPED_DF_PATH)
+    val_df = pd.read_parquet(VAL_DF_PATH)
     dataset = RAGFeatureDataset(
         val_df, vocab, VAL_VISUAL_FEATURES_PATH, VAL_I2T_PATH,
         TOP_K_CAPTIONS, MAX_CUE_PREFIX_LENGTH, TEXT_RAG_CAPTION_SORT_BY,
@@ -68,7 +68,7 @@ def main() -> None:
 
     settings = {
         "selection_metric": "CIDEr", "split": "val_grouped", "seed": SEED,
-        "validation_path": str(VAL_GROUPED_DF_PATH), "num_images": len(val_df),
+        "validation_path": str(VAL_DF_PATH), "num_images": len(val_df),
         "beam_size": BEAM_SIZE, "max_length": MAX_LENGTH, "length_penalty": 1.0,
         "caption_sort_by": TEXT_RAG_CAPTION_SORT_BY, "top_k": TOP_K_CAPTIONS,
     }

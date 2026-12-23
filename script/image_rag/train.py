@@ -31,7 +31,7 @@ from src.shared.config import (
     TRAIN_DF_PATH,
     TRAIN_VISUAL_FEATURES_PATH,
     TRAIN_I2I_PATH,
-    VAL_DF_PATH,
+    VAL_CAPTION_DF_PATH,
     VAL_VISUAL_FEATURES_PATH,
     VAL_I2I_PATH,
     VOCAB_PATH,
@@ -60,7 +60,7 @@ def main() -> None:
     log_reproducibility(accelerator, SEED)
 
     train_df = pd.read_parquet(TRAIN_DF_PATH)
-    val_df = pd.read_parquet(VAL_DF_PATH)
+    val_df = pd.read_parquet(VAL_CAPTION_DF_PATH)
     
     train_related_df = pd.read_parquet(TRAIN_I2I_PATH)
     val_related_df = pd.read_parquet(VAL_I2I_PATH)

@@ -236,7 +236,7 @@ class TokenBiasScriptTests(unittest.TestCase):
                 RUN_MODE="fact_fusion_token_bias_test",
             )
             training = dict(common, NUM_EPOCHS=1, LAST_CHECKPOINT_PATH=root / "last.pth",
-                            TRAIN_DF_PATH=split, VAL_DF_PATH=split, TRAIN_I2T_PATH=context, VAL_I2T_PATH=context,
+                            TRAIN_DF_PATH=split, VAL_CAPTION_DF_PATH=split, TRAIN_I2T_PATH=context, VAL_I2T_PATH=context,
                             TRAIN_VISUAL_FEATURES_PATH=features, VAL_VISUAL_FEATURES_PATH=features)
             generation = dict(common, ROOT_DIR=root, BEAM_SIZE=2, PREDICTIONS_PATH=root / "predictions.json",
                               TEST_DF_PATH=test_split, TEST_I2T_PATH=context, TEST_VISUAL_FEATURES_PATH=features)

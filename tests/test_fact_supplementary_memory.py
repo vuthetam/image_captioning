@@ -282,7 +282,7 @@ class SupplementaryScriptTests(unittest.TestCase):
                 VOCAB_PATH=vocab_path, BEST_CHECKPOINT_PATH=root / "best.pth",
                 LAST_CHECKPOINT_PATH=root / "last.pth", PREDICTIONS_PATH=root / "predictions.json",
                 RUN_MODE=pipeline, BEAM_SIZE=2,
-                TRAIN_DF_PATH=split, VAL_DF_PATH=split, TEST_DF_PATH=test_split,
+                TRAIN_DF_PATH=split, VAL_CAPTION_DF_PATH=split, TEST_DF_PATH=test_split,
                 TRAIN_I2T_PATH=context, VAL_I2T_PATH=context, TEST_I2T_PATH=context,
                 TRAIN_VISUAL_FEATURES_PATH=features, VAL_VISUAL_FEATURES_PATH=features,
                 TEST_VISUAL_FEATURES_PATH=features,

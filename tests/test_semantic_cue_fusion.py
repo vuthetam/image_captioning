@@ -461,7 +461,7 @@ class FactScriptTests(unittest.TestCase):
                  patch.object(generate, "collate_cue_batch", side_effect=collate_tuples), \
                  patch("os._exit"):
                 with patch.multiple(train, **common, NUM_EPOCHS=1,
-                                    TRAIN_DF_PATH=split, VAL_DF_PATH=split,
+                                    TRAIN_DF_PATH=split, VAL_CAPTION_DF_PATH=split,
                                     TRAIN_I2T_PATH=context, VAL_I2T_PATH=context,
                                     TRAIN_VISUAL_FEATURES_PATH=features, VAL_VISUAL_FEATURES_PATH=features,
                                     LAST_CHECKPOINT_PATH=root / "last.pth"):

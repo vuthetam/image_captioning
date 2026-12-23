@@ -18,7 +18,7 @@ from src.baseline.models.baseline import BaselineCaptioner
 from src.shared.checkpoint_selection import ValidationCider, load_epoch_weights, select_best_checkpoint
 from src.shared.config import (
     BATCH_SIZE, BEAM_SIZE, BEST_CHECKPOINT_PATH, MAX_LENGTH, NUM_WORKERS, RUN_CHECKPOINT_DIR,
-    SEED, VAL_GROUPED_DF_PATH, VAL_VISUAL_FEATURES_PATH, VOCAB_PATH,
+    SEED, VAL_DF_PATH, VAL_VISUAL_FEATURES_PATH, VOCAB_PATH,
 )
 from src.shared.utils import log_reproducibility, setup_reproducibility
 from src.shared.vocabulary import Vocabulary
@@ -32,7 +32,7 @@ def main() -> None:
     if not checkpoint_paths:
         raise FileNotFoundError(f"No epoch checkpoints in {RUN_CHECKPOINT_DIR}.")
     vocab = Vocabulary.load(VOCAB_PATH)
-    val_df = pd.read_parquet(VAL_GROUPED_DF_PATH)
+    val_df = pd.read_parquet(VAL_DF_PATH)
     dataset = FeatureDataset(val_df, VAL_VISUAL_FEATURES_PATH)
     loader = DataLoader(
         dataset, batch_size=BATCH_SIZE, shuffle=False, num_workers=NUM_WORKERS, pin_memory=True,
@@ -54,7 +54,7 @@ def main() -> None:
 
     settings = {
         "selection_metric": "CIDEr", "split": "val_grouped", "seed": SEED,
-        "validation_path": str(VAL_GROUPED_DF_PATH), "num_images": len(val_df),
+        "validation_path": str(VAL_DF_PATH), "num_images": len(val_df),
         "beam_size": BEAM_SIZE, "max_length": MAX_LENGTH, "length_penalty": 1.0,
     }
     scores_path = RUN_CHECKPOINT_DIR / "checkpoint_scores.json"

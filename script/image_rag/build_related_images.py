@@ -14,7 +14,7 @@ from src.shared.config import (
     TRAIN_IMAGE_EMBEDDINGS_PATH, VAL_IMAGE_EMBEDDINGS_PATH, TEST_IMAGE_EMBEDDINGS_PATH,
     TRAIN_I2I_PATH, VAL_I2I_PATH, TEST_I2I_PATH,
     I2I_KB_FAISS_INDEX_PATH, I2I_KB_METADATA_PATH,
-    TRAIN_DF_PATH, VAL_DF_PATH, TEST_DF_PATH,
+    TRAIN_DF_PATH, VAL_CAPTION_DF_PATH, TEST_DF_PATH,
 )
 
 TOP_K = 8
@@ -89,7 +89,7 @@ def main():
     
     print("Đang tải metadata từ các tập train/val/test...")
     df_train = pd.read_parquet(TRAIN_DF_PATH)
-    df_val = pd.read_parquet(VAL_DF_PATH)
+    df_val = pd.read_parquet(VAL_CAPTION_DF_PATH)
     df_test = pd.read_parquet(TEST_DF_PATH)
     df_all = pd.concat([df_train, df_val, df_test]).drop_duplicates(subset=["imgid"])
     meta_dict = df_all.set_index("imgid")[["filepath", "filename"]].to_dict(orient="index")
