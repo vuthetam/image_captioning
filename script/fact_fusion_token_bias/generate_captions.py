@@ -24,7 +24,7 @@ from src.shared.config import (
     BATCH_SIZE, BEAM_SIZE, BEST_CHECKPOINT_PATH, DMODEL, DROPOUT, CUE_FUSION_NLAYERS,
     CUE_TEXT_BATCH_SIZE, MAX_LENGTH, NHEADS, NLAYERS, NUM_WORKERS, PREDICTIONS_PATH,
     RUN_MODE, TEST_DF_PATH, TEST_I2T_PATH, TEST_VISUAL_FEATURES_PATH,
-    TEXT_RAG_CAPTION_SORT_BY, TOP_K_CAPTIONS, VISUAL_ENCODER_MODEL, VOCAB_PATH,
+    TEXT_RAG_CAPTION_SORT_BY, CONTEXT_TOP_K, VISUAL_ENCODER_MODEL, VOCAB_PATH,
 )
 from src.shared.utils import log_reproducibility, setup_reproducibility
 from src.shared.vocabulary import Vocabulary
@@ -38,7 +38,7 @@ def main() -> None:
     test_df = pd.read_parquet(TEST_DF_PATH)
     dataset = RAGFeatureDataset(
         test_df, TEST_VISUAL_FEATURES_PATH, TEST_I2T_PATH,
-        TOP_K_CAPTIONS, TEXT_RAG_CAPTION_SORT_BY,
+        CONTEXT_TOP_K, TEXT_RAG_CAPTION_SORT_BY,
     )
     loader = DataLoader(
         dataset, batch_size=BATCH_SIZE, shuffle=False, num_workers=NUM_WORKERS,
@@ -57,7 +57,7 @@ def main() -> None:
     epoch, _, _ = load_checkpoint(BEST_CHECKPOINT_PATH, model)
     accelerator.print(
         f"Cue Fusion Token Bias; run mode={RUN_MODE}; epoch={epoch}; CLIP Text={VISUAL_ENCODER_MODEL}; "
-        f"sort={TEXT_RAG_CAPTION_SORT_BY}; top K captions={TOP_K_CAPTIONS}; "
+        f"sort={TEXT_RAG_CAPTION_SORT_BY}; top K captions={CONTEXT_TOP_K}; "
         f"fusion layers={CUE_FUSION_NLAYERS}; cache=lazy CPU RAM per process; "
         f"alpha={model.decoder.alpha.item():.4f}"
     )
@@ -92,7 +92,7 @@ def main() -> None:
                 "generation_config": {
                     "batch_size_per_gpu": BATCH_SIZE, "num_workers": NUM_WORKERS,
                     "beam_size": BEAM_SIZE, "max_length": MAX_LENGTH, "length_penalty": 1.0,
-                    "top_k": TOP_K_CAPTIONS, "caption_sort_by": TEXT_RAG_CAPTION_SORT_BY,
+                    "top_k": CONTEXT_TOP_K, "caption_sort_by": TEXT_RAG_CAPTION_SORT_BY,
                     "fusion_layers": CUE_FUSION_NLAYERS, "cue_text_batch_size": CUE_TEXT_BATCH_SIZE,
                 },
                 "runtime": {

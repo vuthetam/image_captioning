@@ -22,7 +22,7 @@ from src.shared.config import (
     BATCH_SIZE, BEAM_SIZE, BEST_CHECKPOINT_PATH, DMODEL, DROPOUT, CUE_FUSION_NLAYERS,
     CUE_TEXT_BATCH_SIZE, MAX_LENGTH, NHEADS, NLAYERS, NUM_WORKERS, PREDICTIONS_PATH,
     RUN_MODE, TEST_DF_PATH, TEST_I2T_PATH, TEST_VISUAL_FEATURES_PATH,
-    TEXT_RAG_CAPTION_SORT_BY, TOP_K_CAPTIONS, VISUAL_ENCODER_MODEL, VOCAB_PATH,
+    TEXT_RAG_CAPTION_SORT_BY, CONTEXT_TOP_K, VISUAL_ENCODER_MODEL, VOCAB_PATH,
 )
 from src.shared.utils import log_reproducibility, setup_reproducibility
 from src.shared.vocabulary import Vocabulary
@@ -36,7 +36,7 @@ def main() -> None:
     test_df = pd.read_parquet(TEST_DF_PATH)
     dataset = RAGFeatureDataset(
         test_df, TEST_VISUAL_FEATURES_PATH, TEST_I2T_PATH,
-        TOP_K_CAPTIONS, TEXT_RAG_CAPTION_SORT_BY,
+        CONTEXT_TOP_K, TEXT_RAG_CAPTION_SORT_BY,
     )
     loader = DataLoader(
         dataset, batch_size=BATCH_SIZE, shuffle=False, num_workers=NUM_WORKERS,
@@ -55,7 +55,7 @@ def main() -> None:
     epoch, _, _ = load_checkpoint(BEST_CHECKPOINT_PATH, model)
     accelerator.print(
         f"Cue Fusion Dual Attention Residual; run mode={RUN_MODE}; epoch={epoch}; CLIP Text={VISUAL_ENCODER_MODEL}; "
-        f"sort={TEXT_RAG_CAPTION_SORT_BY}; top K captions={TOP_K_CAPTIONS}; "
+        f"sort={TEXT_RAG_CAPTION_SORT_BY}; top K captions={CONTEXT_TOP_K}; "
         f"fusion layers={CUE_FUSION_NLAYERS}; cache=lazy CPU RAM per process; "
         f"captioner total params={sum(p.numel() for p in model.parameters()):,}; "
         f"learnable params={sum(p.numel() for p in model.parameters() if p.requires_grad):,}"

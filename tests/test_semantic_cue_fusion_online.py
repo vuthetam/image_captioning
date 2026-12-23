@@ -204,7 +204,7 @@ class OnlineInferenceTests(unittest.TestCase):
                     MAX_LENGTH=6, BEAM_SIZE=2, CUE_FUSION_NLAYERS=1, CUE_TEXT_BATCH_SIZE=16,
                     FUSION_CONTEXT_TYPE=context_type, FUSION_CUE_COLUMNS=CUE_COLUMNS,
                     FUSION_CUE_TYPES=("objects", "attributes", "triplets"),
-                    TEXT_RAG_CAPTION_SORT_BY=sort_by, TOP_K_CAPTIONS=2, I2T_RETRIEVAL_TOP_K=3,
+                    TEXT_RAG_CAPTION_SORT_BY=sort_by, CONTEXT_TOP_K=2, RETRIEVAL_TOP_N=3,
                     BLIP_ITM_IMAGE_BATCH_SIZE=1, I2T_KB_METADATA_PATH=metadata_path,
                     I2T_KB_FAISS_INDEX_PATH=index_path, VOCAB_PATH=vocab_path,
                     INFERENCE_DF_PATH=test_path, IMAGES_DIR=image_dir,

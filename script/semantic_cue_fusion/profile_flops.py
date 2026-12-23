@@ -247,7 +247,7 @@ def load_pipeline(device):
     columns = ["caption", *config.FUSION_CUE_COLUMNS] if config.FUSION_CONTEXT_TYPE != "captions" else ["caption"]
     retriever = OnlineCaptionRetriever(
         config.I2T_KB_FAISS_INDEX_PATH, config.I2T_KB_METADATA_PATH,
-        config.I2T_RETRIEVAL_TOP_K, config.TOP_K_CAPTIONS, config.TEXT_RAG_CAPTION_SORT_BY,
+        config.RETRIEVAL_TOP_N, config.CONTEXT_TOP_K, config.TEXT_RAG_CAPTION_SORT_BY,
         itm_scorer=scorer, itm_image_batch_size=config.BLIP_ITM_IMAGE_BATCH_SIZE, metadata_columns=columns,
     )
     if retriever.index.d != retrieval.output_dim:
@@ -261,7 +261,7 @@ def load_pipeline(device):
                     visual_encoder_model=config.VISUAL_ENCODER_MODEL, retrieval_model=config.RETRIEVAL_OPENCLIP_MODEL_ID,
                     fusion_context_type=config.FUSION_CONTEXT_TYPE,
                     fusion_cue_types=list(config.FUSION_CUE_TYPES) if config.FUSION_CONTEXT_TYPE != "captions" else None,
-                    top_k=config.TOP_K_CAPTIONS, caption_sort_by=config.TEXT_RAG_CAPTION_SORT_BY, include_cls_token=False)
+                    top_k=config.CONTEXT_TOP_K, caption_sort_by=config.TEXT_RAG_CAPTION_SORT_BY, include_cls_token=False)
     saved = metadata.get("model_config", {})
     for key, value in expected.items():
         if key in saved and saved[key] != value:
@@ -345,7 +345,7 @@ def main(argv=None):
                      "batch_size": 1, "num_workers": 0, "warmup_batches": args.warmup_batches,
                      "cache": False, "precision": "fp32", "beam_size": config.BEAM_SIZE,
                      "max_length": config.MAX_LENGTH, "length_penalty": 1.0,
-                     "candidate_top_k": profiler.retriever.candidate_top_k, "top_k": config.TOP_K_CAPTIONS,
+                     "candidate_top_k": profiler.retriever.candidate_top_k, "top_k": config.CONTEXT_TOP_K,
                      "cue_text_batch_size": config.CUE_TEXT_BATCH_SIZE, "include_cls_token": False,
                      "sort": config.TEXT_RAG_CAPTION_SORT_BY, "context_type": config.FUSION_CONTEXT_TYPE,
                      "cue_columns": list(config.FUSION_CUE_COLUMNS) if config.FUSION_CONTEXT_TYPE != "captions" else None},

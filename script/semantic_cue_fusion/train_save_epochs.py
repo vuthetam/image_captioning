@@ -23,7 +23,7 @@ from src.shared.config import (
     BATCH_SIZE, RUN_CHECKPOINT_DIR, RETRIEVAL_OPENCLIP_MODEL_ID, RAG_CONTEXTS_SUBDIR, DMODEL, DROPOUT, CUE_FUSION_NLAYERS,
     CUE_TEXT_BATCH_SIZE, FUSION_CONTEXT_TYPE, FUSION_CUE_COLUMNS, FUSION_CUE_TYPES, LEARNING_RATE, MAX_GRAD_NORM,
     MAX_LENGTH, MIN_LR_RATIO, NHEADS, NLAYERS, NUM_EPOCHS, NUM_WORKERS, RUN_MODE,
-    TEXT_RAG_CAPTION_SORT_BY, TOP_K_CAPTIONS, TRAIN_DF_PATH, TRAIN_I2T_PATH,
+    TEXT_RAG_CAPTION_SORT_BY, CONTEXT_TOP_K, TRAIN_DF_PATH, TRAIN_I2T_PATH,
     TRAIN_VISUAL_FEATURES_PATH,
     VISUAL_ENCODER_MODEL, VOCAB_PATH, WARMUP_RATIO, WARMUP_START_FACTOR, WEIGHT_DECAY,
 )
@@ -50,7 +50,7 @@ def build_model_config(visual_feature_dim, cue_feature_dim, vocab):
         "rag_contexts_subdir": RAG_CONTEXTS_SUBDIR,
         "fusion_context_type": FUSION_CONTEXT_TYPE,
         "fusion_cue_types": list(FUSION_CUE_TYPES) if FUSION_CONTEXT_TYPE != "captions" else None,
-        "top_k": TOP_K_CAPTIONS, "caption_sort_by": TEXT_RAG_CAPTION_SORT_BY,
+        "top_k": CONTEXT_TOP_K, "caption_sort_by": TEXT_RAG_CAPTION_SORT_BY,
         "include_cls_token": False,
     }
 
@@ -65,7 +65,7 @@ def main() -> None:
     vocab = Vocabulary.load(VOCAB_PATH)
     train_dataset = RAGFeatureCaptionDataset(
         pd.read_parquet(TRAIN_DF_PATH), vocab, TRAIN_VISUAL_FEATURES_PATH, TRAIN_I2T_PATH,
-        MAX_LENGTH, TOP_K_CAPTIONS, TEXT_RAG_CAPTION_SORT_BY,
+        MAX_LENGTH, CONTEXT_TOP_K, TEXT_RAG_CAPTION_SORT_BY,
         fusion_context_type=FUSION_CONTEXT_TYPE, cue_columns=FUSION_CUE_COLUMNS,
     )
     train_loader = DataLoader(
@@ -89,7 +89,7 @@ def main() -> None:
     accelerator.print(
         f"Semantic Cue Fusion; run mode={RUN_MODE}; context={FUSION_CONTEXT_TYPE}; "
         f"cue types={','.join(FUSION_CUE_TYPES) if FUSION_CONTEXT_TYPE != 'captions' else 'n/a'}; "
-        f"sort={TEXT_RAG_CAPTION_SORT_BY}; top-k={TOP_K_CAPTIONS}; "
+        f"sort={TEXT_RAG_CAPTION_SORT_BY}; top-k={CONTEXT_TOP_K}; "
         f"batch/GPU={BATCH_SIZE}; global batch={BATCH_SIZE * accelerator.num_processes}; "
         f"captioner params={sum(p.numel() for p in model.parameters()):,}; "
         f"trainable params={sum(p.numel() for p in trainable_parameters(model)):,}"

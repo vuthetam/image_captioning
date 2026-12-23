@@ -278,7 +278,7 @@ class SupplementaryScriptTests(unittest.TestCase):
                 BATCH_SIZE=3, NUM_WORKERS=0, NUM_EPOCHS=1, DMODEL=16, NHEADS=2, NLAYERS=1,
                 DROPOUT=0., MAX_LENGTH=6, CTX_NLAYERS=1, MAX_CTX_LENGTH=8,
                 CUE_FUSION_NLAYERS=1, CUE_TEXT_BATCH_SIZE=2,
-                VISUAL_ENCODER_MODEL="test/clip", TEXT_RAG_CAPTION_SORT_BY="itm", TOP_K_CAPTIONS=1,
+                VISUAL_ENCODER_MODEL="test/clip", TEXT_RAG_CAPTION_SORT_BY="itm", CONTEXT_TOP_K=1,
                 VOCAB_PATH=vocab_path, BEST_CHECKPOINT_PATH=root / "best.pth",
                 LAST_CHECKPOINT_PATH=root / "last.pth", PREDICTIONS_PATH=root / "predictions.json",
                 RUN_MODE=pipeline, BEAM_SIZE=2,
@@ -296,7 +296,7 @@ class SupplementaryScriptTests(unittest.TestCase):
                     "BATCH_SIZE", "NUM_WORKERS", "DMODEL", "NHEADS", "NLAYERS",
                     "DROPOUT", "MAX_LENGTH", "CTX_NLAYERS", "MAX_CTX_LENGTH",
                     "CUE_FUSION_NLAYERS", "CUE_TEXT_BATCH_SIZE", "VISUAL_ENCODER_MODEL",
-                    "TEXT_RAG_CAPTION_SORT_BY", "TOP_K_CAPTIONS", "VOCAB_PATH",
+                    "TEXT_RAG_CAPTION_SORT_BY", "CONTEXT_TOP_K", "VOCAB_PATH",
                     "BEST_CHECKPOINT_PATH", "PREDICTIONS_PATH", "RUN_MODE", "BEAM_SIZE",
                     "TEST_DF_PATH", "TEST_I2T_PATH", "TEST_VISUAL_FEATURES_PATH",
                 )

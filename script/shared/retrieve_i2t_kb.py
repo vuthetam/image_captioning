@@ -25,7 +25,7 @@ from src.shared.config import (
     TRAIN_IMAGE_EMBEDDINGS_PATH, VAL_IMAGE_EMBEDDINGS_PATH, TEST_IMAGE_EMBEDDINGS_PATH,
     TRAIN_I2T_PATH, VAL_I2T_PATH, TEST_I2T_PATH,
     RETRIEVAL_OPENCLIP_MODEL_ID, I2T_KB_FAISS_INDEX_PATH, I2T_KB_METADATA_PATH,
-    I2T_RETRIEVAL_TOP_K,
+    RETRIEVAL_TOP_N,
 )
 
 CONTEXT_COLUMNS = ["retrieval_imgids", "captions", "tokens", "objects",
@@ -58,7 +58,7 @@ def retrieve_captions(img_embeddings_path, output_parquet_path, index, kb_metada
     kb_imgids = kb_metadata["imgid"].to_numpy(dtype=np.int64)
     # Một ảnh có nhiều caption trong text KB; lấy dư để loại hết caption của chính nó.
     max_self_captions = int(kb_metadata["imgid"].value_counts().max())
-    search_k = min(index.ntotal, I2T_RETRIEVAL_TOP_K + max_self_captions)
+    search_k = min(index.ntotal, RETRIEVAL_TOP_N + max_self_captions)
     column_pairs = [(out, source) for out, source in zip(CONTEXT_COLUMNS, METADATA_COLUMNS)
                     if source in kb_metadata.columns]
     schema = context_schema(kb_schema, column_pairs)
@@ -102,8 +102,8 @@ def retrieve_captions(img_embeddings_path, output_parquet_path, index, kb_metada
                         retrieved_indices = retrieved_indices[valid]
                         raw_scores = raw_scores[valid]
                         not_self = kb_imgids[retrieved_indices] != imgid
-                        selected_indices = retrieved_indices[not_self][:I2T_RETRIEVAL_TOP_K]
-                        selected_scores = raw_scores[not_self][:I2T_RETRIEVAL_TOP_K]
+                        selected_indices = retrieved_indices[not_self][:RETRIEVAL_TOP_N]
+                        selected_scores = raw_scores[not_self][:RETRIEVAL_TOP_N]
                         selected_metadata = kb_metadata.iloc[selected_indices]
 
                         result = {"imgid": int(imgid)}

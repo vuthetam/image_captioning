@@ -238,7 +238,7 @@ class TypedCueTests(unittest.TestCase):
                 patches.callback(close_loader_stores, accelerator)
                 common = dict(SEED=42, BATCH_SIZE=2, NUM_WORKERS=0, DMODEL=16, NHEADS=2, NLAYERS=1, DROPOUT=0.,
                               MAX_LENGTH=6, CUE_FUSION_NLAYERS=1, CUE_TEXT_BATCH_SIZE=2, VISUAL_ENCODER_MODEL="test/clip",
-                              VOCAB_PATH=vocab_path, TEXT_RAG_CAPTION_SORT_BY="itm", TOP_K_CAPTIONS=2,
+                              VOCAB_PATH=vocab_path, TEXT_RAG_CAPTION_SORT_BY="itm", CONTEXT_TOP_K=2,
                               FUSION_CONTEXT_TYPE=mode, FUSION_CUE_COLUMNS=columns,
                               FUSION_CUE_TYPES=tuple({"object_texts": "objects", "attribute_texts": "attributes", "triplet_texts": "triplets"}[column] for column in columns))
                 training = dict(common, ROOT_DIR=root, NUM_EPOCHS=1, RUN_CHECKPOINT_DIR=root / "checkpoints",
@@ -307,7 +307,7 @@ class TypedCueTests(unittest.TestCase):
                 train, SEED=42, BATCH_SIZE=2, NUM_WORKERS=0, DMODEL=16, NHEADS=2, NLAYERS=1, DROPOUT=0.,
                 MAX_LENGTH=6, NUM_EPOCHS=1, CUE_FUSION_NLAYERS=1, CUE_TEXT_BATCH_SIZE=2,
                 VISUAL_ENCODER_MODEL="test/clip", VOCAB_PATH=vocab.save(root / "vocab.json"),
-                TEXT_RAG_CAPTION_SORT_BY="itm", TOP_K_CAPTIONS=2, FUSION_CONTEXT_TYPE="cues",
+                TEXT_RAG_CAPTION_SORT_BY="itm", CONTEXT_TOP_K=2, FUSION_CONTEXT_TYPE="cues",
                 FUSION_CUE_COLUMNS=CUE_COLUMNS, FUSION_CUE_TYPES=("objects", "attributes", "triplets"),
                 TRAIN_DF_PATH=split, VAL_CAPTION_DF_PATH=split, TRAIN_I2T_PATH=context, VAL_I2T_PATH=context,
                 TRAIN_VISUAL_FEATURES_PATH=features, VAL_VISUAL_FEATURES_PATH=features,
@@ -388,7 +388,7 @@ class TypedCueTests(unittest.TestCase):
                     MAX_LENGTH=6, BEAM_SIZE=2, CUE_FUSION_NLAYERS=1, CUE_TEXT_BATCH_SIZE=16,
                     FUSION_CONTEXT_TYPE=mode, FUSION_CUE_COLUMNS=CUE_COLUMNS,
                     FUSION_CUE_TYPES=("objects", "attributes", "triplets"), TEXT_RAG_CAPTION_SORT_BY=sort_by,
-                    TOP_K_CAPTIONS=2, I2T_RETRIEVAL_TOP_K=3, BLIP_ITM_IMAGE_BATCH_SIZE=1,
+                    CONTEXT_TOP_K=2, RETRIEVAL_TOP_N=3, BLIP_ITM_IMAGE_BATCH_SIZE=1,
                     I2T_KB_METADATA_PATH=metadata_path, I2T_KB_FAISS_INDEX_PATH=index_path, VOCAB_PATH=vocab_path,
                     INFERENCE_DF_PATH=split, IMAGES_DIR=images, BEST_CHECKPOINT_PATH=checkpoint,
                     PREDICTIONS_PATH=root / "predictions.json",

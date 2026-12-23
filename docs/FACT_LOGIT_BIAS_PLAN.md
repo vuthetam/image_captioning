@@ -20,7 +20,7 @@ Tên thư mục đã được chốt: `fact_fusion_fact_bias` và `fact_fusion_t
 ## 2. Nguồn facts và nhánh fusion giữ nguyên
 
 - Đọc contexts đã truy hồi theo các path/config hiện có; dùng dữ liệu chưa chuẩn hóa entity aliases cho thử nghiệm này.
-- Sort captions theo `TEXT_RAG_CAPTION_SORT_BY` (`clip` hoặc `itm`), chọn `TOP_K_CAPTIONS`, rồi mới lấy facts.
+- Sort captions theo `TEXT_RAG_CAPTION_SORT_BY` (`clip` hoặc `itm`), chọn `CONTEXT_TOP_K`, rồi mới lấy facts.
 - Sử dụng đủ ba cột: `object_texts`, `attribute_texts`, `triplet_texts` cho cả hai biến thể.
 - Dedup facts giống Fact RAG: trim/gộp whitespace, giữ thứ tự gặp đầu tiên; không đổi casing hoặc cách diễn đạt của chuỗi đưa vào CLIP.
 - CLIP Text dùng `VISUAL_ENCODER_MODEL`, đóng băng; cache lười vector CLIP trong RAM CPU, riêng từng process/rank khi chạy Accelerate.

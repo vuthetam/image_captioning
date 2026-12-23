@@ -30,7 +30,7 @@ Dùng nguyên quy tắc của `src/shared/cues/dataset.py` và kiến trúc tron
 
 1. Đọc contexts từ các path hiện có, sử dụng dữ liệu chưa chuẩn hóa entity aliases.
 2. Sort captions theo `TEXT_RAG_CAPTION_SORT_BY`: `clip` giữ thứ tự lưu sẵn, `itm` sắp xếp giảm dần ổn định theo ITM score.
-3. Chọn `TOP_K_CAPTIONS`, sau đó gom đủ `object_texts`, `attribute_texts`, `triplet_texts`.
+3. Chọn `CONTEXT_TOP_K`, sau đó gom đủ `object_texts`, `attribute_texts`, `triplet_texts`.
 4. Trim/gộp whitespace, bỏ chuỗi rỗng, deduplicate theo chuỗi và giữ thứ tự xuất hiện. Không thay casing hoặc tách từ trong chuỗi đưa vào CLIP.
 5. Mỗi fact được CLIP Text encode thành một vector riêng, dùng `VISUAL_ENCODER_MODEL`, không L2 normalize.
 6. Dùng lại `CachedCLIPCueEncoder`: cache lười CPU RAM FP32, riêng từng process; train và val trong cùng process dùng chung cache.
@@ -213,7 +213,7 @@ tests/test_cue_fusion_dual_attention.py
 - Không tạo file import trung gian; không sao chép nguyên module chỉ để đổi tên. Thành phần riêng của pipeline để trong thư mục pipeline, không đẩy thêm vào shared.
 - Không sửa `src/shared/decoder.py`, shared fusion hoặc pipeline Fact cũ để phục vụ decoder mới.
 - Hướng dẫn chạy đã bổ sung trong `docs/SCRIPT.md`, mục Fact Fusion Dual Attention.
-- Giữ các config hiện có: `VISUAL_ENCODER_MODEL`, `RAG_CONTEXTS_SUBDIR`, `TEXT_RAG_CAPTION_SORT_BY`, `TOP_K_CAPTIONS`, `CUE_TEXT_BATCH_SIZE`, `CUE_FUSION_NLAYERS`, kiến trúc và train config.
+- Giữ các config hiện có: `VISUAL_ENCODER_MODEL`, `RAG_CONTEXTS_SUBDIR`, `TEXT_RAG_CAPTION_SORT_BY`, `CONTEXT_TOP_K`, `CUE_TEXT_BATCH_SIZE`, `CUE_FUSION_NLAYERS`, kiến trúc và train config.
 - Chưa cần `CTX_NLAYERS`, `CUE_CTX_TOKENS_PER_CAPTION`, `MAX_CUE_CTX_LENGTH`, candidate token IDs hoặc tham số alpha của logit bias.
 - Dùng RUN_MODE mới và khác nhau giữa các seed, vì path checkpoint hiện theo RUN_MODE, không tự chia thư mục theo SEED.
 
@@ -223,7 +223,7 @@ Ví dụ env cho một run mới:
 RUN_MODE=fact_fusion_dual_attention_itm_42
 SEED=42
 TEXT_RAG_CAPTION_SORT_BY=itm
-TOP_K_CAPTIONS=4
+CONTEXT_TOP_K=4
 CUE_FUSION_NLAYERS=1
 CUE_TEXT_BATCH_SIZE=128
 ```

@@ -150,10 +150,10 @@ BEAM_SIZE = int(os.getenv("BEAM_SIZE", "5"))
 # 8. RETRIEVAL, CUE FUSION & CONTEXT MEMORY
 # ==========================================
 # Retrieve candidates, optionally rerank with BLIP ITM, then select context.
-I2T_RETRIEVAL_TOP_K = int(os.getenv("I2T_RETRIEVAL_TOP_K", "10"))
+RETRIEVAL_TOP_N = int(os.getenv("RETRIEVAL_TOP_N", "10"))
 BLIP_ITM_IMAGE_BATCH_SIZE = int(os.getenv("BLIP_ITM_IMAGE_BATCH_SIZE", "2"))
 TOP_K_RAG_IMAGES = int(os.getenv("TOP_K_RAG_IMAGES", "4"))
-TOP_K_CAPTIONS = int(os.getenv("TOP_K_CAPTIONS", "4"))
+CONTEXT_TOP_K = int(os.getenv("CONTEXT_TOP_K", "4"))
 TEXT_RAG_CAPTION_SORT_BY = os.getenv("TEXT_RAG_CAPTION_SORT_BY", "itm").strip().lower()
 
 if TEXT_RAG_CAPTION_SORT_BY not in {"itm", "clip"}:
@@ -187,12 +187,12 @@ FUSION_CUE_COLUMNS = tuple(_fusion_cue_column_by_type[cue_type] for cue_type in 
 CTX_NLAYERS = int(os.getenv("CTX_NLAYERS", "2"))
 CTX_TOKENS_PER_CAPTION = int(os.getenv("CTX_TOKENS_PER_CAPTION", "22"))
 MAX_CTX_LENGTH = int(os.getenv(
-    "MAX_CTX_LENGTH", str(TOP_K_CAPTIONS * CTX_TOKENS_PER_CAPTION + TOP_K_CAPTIONS),
+    "MAX_CTX_LENGTH", str(CONTEXT_TOP_K * CTX_TOKENS_PER_CAPTION + CONTEXT_TOP_K),
 ))
 
 # Supplementary cue tokens include EOS separators and preserve complete cues.
 CUE_CTX_TOKENS_PER_CAPTION = int(os.getenv("CUE_CTX_TOKENS_PER_CAPTION", "20"))
-MAX_CUE_CTX_LENGTH = TOP_K_CAPTIONS * CUE_CTX_TOKENS_PER_CAPTION
+MAX_CUE_CTX_LENGTH = CONTEXT_TOP_K * CUE_CTX_TOKENS_PER_CAPTION
 
 # Cue prefix budget includes separators and the final SOS.
 CUE_PREFIX_TOKENS_PER_CAPTION = int(os.getenv("CUE_PREFIX_TOKENS_PER_CAPTION", "30"))
@@ -200,7 +200,7 @@ CUE_PREFIX_TOKENS_PER_CAPTION = int(os.getenv("CUE_PREFIX_TOKENS_PER_CAPTION", "
 if CUE_PREFIX_TOKENS_PER_CAPTION < 1:
     raise ValueError("CUE_PREFIX_TOKENS_PER_CAPTION must be positive.")
 
-MAX_CUE_PREFIX_LENGTH = TOP_K_CAPTIONS * CUE_PREFIX_TOKENS_PER_CAPTION + 1
+MAX_CUE_PREFIX_LENGTH = CONTEXT_TOP_K * CUE_PREFIX_TOKENS_PER_CAPTION + 1
 
 # Fusion depth and maximum number of uncached phrases encoded per batch.
 CUE_FUSION_NLAYERS = int(os.getenv("CUE_FUSION_NLAYERS", "1"))

@@ -34,7 +34,7 @@ from src.shared.config import (
     NUM_WORKERS,
     RUN_MODE,
     TEXT_RAG_CAPTION_SORT_BY,
-    TOP_K_CAPTIONS,
+    CONTEXT_TOP_K,
     TOP_K_RAG_IMAGES,
     TRAIN_DF_PATH,
     TRAIN_I2T_PATH,
@@ -80,7 +80,7 @@ def main(no_input_image: bool = False) -> None:
         related_images_path=TRAIN_I2I_PATH,
         max_length=MAX_LENGTH,
         max_context_length=MAX_CTX_LENGTH,
-        top_k_captions=TOP_K_CAPTIONS,
+        top_k_captions=CONTEXT_TOP_K,
         top_k_images=TOP_K_RAG_IMAGES,
         caption_sort_by=TEXT_RAG_CAPTION_SORT_BY,
     )
@@ -93,7 +93,7 @@ def main(no_input_image: bool = False) -> None:
         related_images_path=VAL_I2I_PATH,
         max_length=MAX_LENGTH,
         max_context_length=MAX_CTX_LENGTH,
-        top_k_captions=TOP_K_CAPTIONS,
+        top_k_captions=CONTEXT_TOP_K,
         top_k_images=TOP_K_RAG_IMAGES,
         caption_sort_by=TEXT_RAG_CAPTION_SORT_BY,
     )

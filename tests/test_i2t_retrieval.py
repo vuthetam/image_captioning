@@ -60,7 +60,7 @@ class RetrievalStagesTests(unittest.TestCase):
             stored['features'] = self.vectors
             stored.attrs['model_id'] = retrieval.RETRIEVAL_OPENCLIP_MODEL_ID
         self.candidates = self.root / 'candidates.parquet'
-        with patch.object(retrieval, 'I2T_RETRIEVAL_TOP_K', 2):
+        with patch.object(retrieval, 'RETRIEVAL_TOP_N', 2):
             retrieval.retrieve_captions(self.source, self.candidates, self.index, self.kb,
                                         self.kb_schema, batch_size=2)
 
@@ -146,12 +146,13 @@ class RetrievalStagesTests(unittest.TestCase):
         targets = {split: self.root / f'{split}_i2t.parquet' for split in ('TRAIN', 'VAL', 'TEST')}
 
         replacements = dict(I2T_KB_FAISS_INDEX_PATH=index_path, I2T_KB_METADATA_PATH=metadata_path,
-                            I2T_RETRIEVAL_TOP_K=2)
+                            RETRIEVAL_TOP_N=2)
         score_replacements = dict(IMAGES_DIR=self.root)
         for split, target in targets.items():
             replacements[f'{split}_IMAGE_EMBEDDINGS_PATH'] = self.source
             replacements[f'{split}_I2T_PATH'] = target
-            score_replacements[f'{split}_DF_PATH'] = split_path
+            df_key = 'VAL_CAPTION_DF_PATH' if split == 'VAL' else f'{split}_DF_PATH'
+            score_replacements[df_key] = split_path
             score_replacements[f'{split}_I2T_PATH'] = target
         with patch.multiple(retrieval, **replacements):
             retrieval.main()

@@ -32,7 +32,7 @@ from src.shared.config import (
     NUM_EPOCHS,
     NUM_WORKERS,
     TEXT_RAG_CAPTION_SORT_BY,
-    TOP_K_CAPTIONS,
+    CONTEXT_TOP_K,
     TRAIN_DF_PATH,
     TRAIN_I2T_PATH,
     TRAIN_VISUAL_FEATURES_PATH,
@@ -73,7 +73,7 @@ def main() -> None:
         TRAIN_I2T_PATH,
         MAX_LENGTH,
         MAX_CTX_LENGTH,
-        TOP_K_CAPTIONS,
+        CONTEXT_TOP_K,
         caption_sort_by=TEXT_RAG_CAPTION_SORT_BY,
     )
     val_dataset = RAGFeatureCaptionDataset(
@@ -83,7 +83,7 @@ def main() -> None:
         VAL_I2T_PATH,
         MAX_LENGTH,
         MAX_CTX_LENGTH,
-        TOP_K_CAPTIONS,
+        CONTEXT_TOP_K,
         caption_sort_by=TEXT_RAG_CAPTION_SORT_BY,
     )
     train_generator = create_seeded_generator(SEED)

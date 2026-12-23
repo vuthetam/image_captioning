@@ -279,7 +279,7 @@ accelerate launch --multi_gpu --num_processes 2 script/shared/score_i2t_kb.py
 Chạy `python script/shared/extract_image_embeddings.py` trước để tạo image embeddings
 cho train/val/test bằng `RETRIEVAL_OPENCLIP_MODEL_ID`. Script truy hồi đọc các embedding
 đã lưu từ HDF5, chuẩn hóa L2 và tìm caption tương tự trong text FAISS index trên CPU.
-Sau khi loại caption thuộc chính ảnh truy vấn, script giữ tối đa `I2T_RETRIEVAL_TOP_K=10`
+Sau khi loại caption thuộc chính ảnh truy vấn, script giữ tối đa `RETRIEVAL_TOP_N=10`
 caption theo điểm CLIP. Hai script chạy độc lập:
 
 1. `retrieve_i2t_kb.py` chạy FAISS trong một process CPU cho toàn bộ train/val/test, ghi các file
@@ -330,7 +330,7 @@ Cấu hình trong `src/shared/config.py`, có thể ghi đè bằng môi trườ
 
 ```dotenv
 BLIP_ITM_MODEL_ID=Salesforce/blip-itm-large-coco
-I2T_RETRIEVAL_TOP_K=10
+RETRIEVAL_TOP_N=10
 BLIP_ITM_IMAGE_BATCH_SIZE=2
 ```
 
@@ -404,23 +404,23 @@ Chế độ này có thể làm train chậm hơn và không bảo đảm kết 
 phiên bản PyTorch hay môi trường khác nhau.
 
 text RAG cần visual features HDF5 của ảnh gốc và các file `*_i2t.parquet` được
-tạo ở bước 4. Các tham số chính là `TOP_K_CAPTIONS`, `CTX_TOKENS_PER_CAPTION`
+tạo ở bước 4. Các tham số chính là `CONTEXT_TOP_K`, `CTX_TOKENS_PER_CAPTION`
 và `CTX_NLAYERS`. Mặc định `MAX_CTX_LENGTH` được tính bằng
-`TOP_K_CAPTIONS * CTX_TOKENS_PER_CAPTION + TOP_K_CAPTIONS` (hiện tại `4 * 22 + 4 = 92`).
+`CONTEXT_TOP_K * CTX_TOKENS_PER_CAPTION + CONTEXT_TOP_K` (hiện tại `4 * 22 + 4 = 92`).
 Context chèn `<eos>` giữa các caption; đây là giới hạn tổng chiều dài, không bắt buộc
 mỗi caption phải đủ 22 token. Vẫn có thể đặt
 trực tiếp `MAX_CTX_LENGTH` trong `.env` nếu muốn dùng một giới hạn cố định.
 Caption mục tiêu và câu sinh vẫn dùng `MAX_LENGTH=40`, độc lập với chiều dài context.
 
 `TEXT_RAG_CAPTION_SORT_BY=itm` là mặc định: text RAG chọn caption theo ITM score.
-Để lấy `TOP_K_CAPTIONS` caption theo thứ tự CLIP đã lưu như cách cũ, đặt trong `.env`:
+Để lấy `CONTEXT_TOP_K` caption theo thứ tự CLIP đã lưu như cách cũ, đặt trong `.env`:
 
 ```dotenv
 TEXT_RAG_CAPTION_SORT_BY=clip
 ```
 
 Với `itm`, text RAG sắp xếp toàn bộ nhóm caption đã truy hồi theo `itm_scores` giảm dần,
-rồi lấy `TOP_K_CAPTIONS` trước khi ghép và cắt context. Khi điểm bằng nhau,
+rồi lấy `CONTEXT_TOP_K` trước khi ghép và cắt context. Khi điểm bằng nhau,
 giữ thứ tự CLIP. Tùy chọn áp dụng cho cả train, validation và generate của text RAG;
 multimodal RAG cũng dùng cùng biến cấu hình khi train và generate, kể cả `--no-input-image`.
 File `*_i2t.parquet` phải có `itm_scores`
@@ -457,7 +457,7 @@ python script/shared/evaluate.py
 ```
 
 Dùng `RUN_MODE` riêng cho từng thí nghiệm để tách checkpoint và kết quả.
-`TOP_K_RAG_IMAGES` điều khiển số CLS ảnh liên quan, còn `TOP_K_CAPTIONS` điều khiển
+`TOP_K_RAG_IMAGES` điều khiển số CLS ảnh liên quan, còn `CONTEXT_TOP_K` điều khiển
 số caption. Hai giá trị độc lập và không được vượt số kết quả có trong parquet.
 Với visual features B/32, K ảnh = 4 và context length = 92, memory có
 `49 + 4 + 92 = 145` vị trí, tính cả padding context.
@@ -610,7 +610,7 @@ Pipeline riêng trong `src/semantic_cue_fusion` và `script/semantic_cue_fusion`
 Mỗi dòng context được nối với ảnh query bằng `imgid`. Các cột `object_texts`,
 `attribute_texts`, `triplet_texts` chứa danh sách cues theo từng caption retrieval.
 
-Dataset sắp xếp caption bằng `TEXT_RAG_CAPTION_SORT_BY`, chọn `TOP_K_CAPTIONS`,
+Dataset sắp xếp caption bằng `TEXT_RAG_CAPTION_SORT_BY`, chọn `CONTEXT_TOP_K`,
 rồi gom cues theo thứ tự caption và lần lượt object/attribute/triplet.
 Chuỗi được trim và gộp whitespace; cues trùng nhau bị loại, giữ lần xuất hiện đầu.
 Giữ phân biệt hoa/thường và lấy toàn bộ cues duy nhất của các caption đã chọn.
@@ -658,7 +658,7 @@ RUN_MODE=semantic_cue_fusion_itm_42
 FUSION_CONTEXT_TYPE=cues
 FUSION_CUE_TYPES=objects,attributes,triplets
 TEXT_RAG_CAPTION_SORT_BY=itm
-TOP_K_CAPTIONS=4
+CONTEXT_TOP_K=4
 CUE_FUSION_NLAYERS=1
 CUE_TEXT_BATCH_SIZE=128
 ```
@@ -711,7 +711,7 @@ Encoder hiện có chỉ chuẩn hoá whitespace; giữ nguyên từ, dấu câu
 
 Mỗi chuỗi tạo một projected CLIP text vector, qua cùng cue projector và làm K/V
 cho fusion với patch ảnh làm Q. Không thêm token caption vào memory decoder.
-Số vector caption tối đa bằng `TOP_K_CAPTIONS`, còn số vector cues phụ thuộc dữ liệu.
+Số vector caption tối đa bằng `CONTEXT_TOP_K`, còn số vector cues phụ thuộc dữ liệu.
 Caption vượt giới hạn token CLIP vẫn báo lỗi, không bị cắt âm thầm.
 
 Ví dụ `.env` cho caption fusion:
@@ -720,7 +720,7 @@ Ví dụ `.env` cho caption fusion:
 RUN_MODE=semantic_cue_fusion_captions_itm_42
 FUSION_CONTEXT_TYPE=captions
 TEXT_RAG_CAPTION_SORT_BY=itm
-TOP_K_CAPTIONS=4
+CONTEXT_TOP_K=4
 SEED=42
 ```
 
@@ -731,7 +731,7 @@ RUN_MODE=semantic_cue_fusion_cues_captions_itm_42
 FUSION_CONTEXT_TYPE=cues,captions
 FUSION_CUE_TYPES=objects,attributes,triplets
 TEXT_RAG_CAPTION_SORT_BY=itm
-TOP_K_CAPTIONS=4
+CONTEXT_TOP_K=4
 ```
 
 Sort và top-k chạy một lần; captions và cues lấy từ đúng cùng các record đã chọn.
@@ -918,7 +918,7 @@ model, engine và inference vẫn nhận cờ `include_cls_token`.
 
 Mã nguồn trong `src/fact_text_rag`, script trong `script/fact_text_rag`.
 Dataset lấy cues qua loader chung và caption tokens qua loader riêng của pipeline;
-cả hai dùng `TEXT_RAG_CAPTION_SORT_BY` và `TOP_K_CAPTIONS`, nên lấy đúng cùng tập caption.
+cả hai dùng `TEXT_RAG_CAPTION_SORT_BY` và `CONTEXT_TOP_K`, nên lấy đúng cùng tập caption.
 Cột `tokens` phải căn hàng với `captions` và ba cột cues.
 
 Caption context dùng cùng cách tokenize theo vocabulary, phân cách bằng `<eos>`,
@@ -931,7 +931,7 @@ Nhánh này được train và không cache đầu ra context encoder.
 ```dotenv
 RUN_MODE=fact_text_rag_itm_sort
 TEXT_RAG_CAPTION_SORT_BY=itm
-TOP_K_CAPTIONS=4
+CONTEXT_TOP_K=4
 CUE_FUSION_NLAYERS=1
 CUE_TEXT_BATCH_SIZE=128
 CTX_NLAYERS=2
@@ -965,7 +965,7 @@ Các vị trí padding không tham gia decoder cross-attention.
 ```dotenv
 RUN_MODE=fact_memory_rag_itm_sort
 TEXT_RAG_CAPTION_SORT_BY=itm
-TOP_K_CAPTIONS=4
+CONTEXT_TOP_K=4
 CUE_FUSION_NLAYERS=1
 CUE_TEXT_BATCH_SIZE=128
 ```
@@ -1036,7 +1036,7 @@ vừa ngân sách caption thì dừng caption đó, tiếp tục sang caption k�
 Không cắt giữa triplet. Tổng chiều dài được tính riêng với caption context cũ:
 
 ```text
-MAX_CUE_CTX_LENGTH = TOP_K_CAPTIONS * CUE_CTX_TOKENS_PER_CAPTION
+MAX_CUE_CTX_LENGTH = CONTEXT_TOP_K * CUE_CTX_TOKENS_PER_CAPTION
 ```
 
 Dataset padding tới giới hạn này và trả mask. Nhánh bổ sung rỗng thì mẫu đó chỉ
@@ -1051,7 +1051,7 @@ Ví dụ `.env`:
 RUN_MODE=fact_token_itm_sort
 RAG_CONTEXTS_SUBDIR=rag_contexts
 TEXT_RAG_CAPTION_SORT_BY=itm
-TOP_K_CAPTIONS=4
+CONTEXT_TOP_K=4
 CUE_CTX_TOKENS_PER_CAPTION=32
 CTX_NLAYERS=2
 CUE_FUSION_NLAYERS=1
@@ -1084,7 +1084,7 @@ Thanh tiến trình dùng nhãn `Cue Token RAG` của engine được tái sử 
 RUN_MODE=fact_attribute_itm_sort
 RAG_CONTEXTS_SUBDIR=rag_contexts
 TEXT_RAG_CAPTION_SORT_BY=itm
-TOP_K_CAPTIONS=4
+CONTEXT_TOP_K=4
 CUE_CTX_TOKENS_PER_CAPTION=32
 ```
 
@@ -1099,7 +1099,7 @@ python script/shared/evaluate.py
 Mã nguồn trong `src/fact_fusion_fact_bias`, scripts trong
 `script/fact_fusion_fact_bias`. Pipeline dùng nguyên dataset, CLIP encoder/cache
 và fusion hiện có. Chọn captions bằng `TEXT_RAG_CAPTION_SORT_BY` và
-`TOP_K_CAPTIONS`, rồi lấy đủ objects, attributes, triplets. Dùng context chưa
+`CONTEXT_TOP_K`, rồi lấy đủ objects, attributes, triplets. Dùng context chưa
 chuẩn hóa aliases. Decoder chỉ nhận fused memory, không concatenate memory bổ sung.
 
 Ở mỗi timestep, dùng hidden state cuối decoder và vector cue sau projector:
@@ -1135,7 +1135,7 @@ RUN_MODE=fact_fusion_fact_bias_itm
 SEED=42
 RAG_CONTEXTS_SUBDIR=rag_contexts
 TEXT_RAG_CAPTION_SORT_BY=itm
-TOP_K_CAPTIONS=4
+CONTEXT_TOP_K=4
 CUE_FUSION_NLAYERS=1
 CUE_TEXT_BATCH_SIZE=128
 ```
@@ -1191,7 +1191,7 @@ RUN_MODE=fact_fusion_token_bias_itm
 SEED=42
 RAG_CONTEXTS_SUBDIR=rag_contexts
 TEXT_RAG_CAPTION_SORT_BY=itm
-TOP_K_CAPTIONS=4
+CONTEXT_TOP_K=4
 CUE_FUSION_NLAYERS=1
 CUE_TEXT_BATCH_SIZE=128
 ```
@@ -1245,7 +1245,7 @@ RUN_MODE=fact_fusion_dual_attention_itm_42
 SEED=42
 RAG_CONTEXTS_SUBDIR=rag_contexts
 TEXT_RAG_CAPTION_SORT_BY=itm
-TOP_K_CAPTIONS=4
+CONTEXT_TOP_K=4
 CUE_FUSION_NLAYERS=1
 CUE_TEXT_BATCH_SIZE=128
 ```
@@ -1287,7 +1287,7 @@ Prefix attention hai chiều; caption causal attention và đọc toàn bộ pre
 Cross-attention tiếp tục đọc fused memory. Loss chỉ tính target caption và EOS.
 
 `CUE_PREFIX_TOKENS_PER_CAPTION=30` mặc định; giới hạn prefix bằng
-`TOP_K_CAPTIONS * CUE_PREFIX_TOKENS_PER_CAPTION + 1`, gồm SEP và SOS.
+`CONTEXT_TOP_K * CUE_PREFIX_TOKENS_PER_CAPTION + 1`, gồm SEP và SOS.
 Nối prefix thật với caption rồi padding cuối batch, không padding riêng đến giới hạn.
 
 Đặt RUN_MODE mới, ví dụ `semantic_cue_fusion_prefix_itm_42`, và dùng cùng cấu hình khi generate:

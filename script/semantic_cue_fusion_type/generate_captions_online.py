@@ -26,10 +26,10 @@ from src.shared.config import (
     BATCH_SIZE, BEAM_SIZE, BEST_CHECKPOINT_PATH, BLIP_ITM_IMAGE_BATCH_SIZE, BLIP_ITM_MODEL_ID,
     CUE_FUSION_NLAYERS, CUE_TEXT_BATCH_SIZE, DMODEL, DROPOUT,
     FUSION_CONTEXT_TYPE, FUSION_CUE_COLUMNS, FUSION_CUE_TYPES,
-    I2T_KB_FAISS_INDEX_PATH, I2T_KB_METADATA_PATH, I2T_RETRIEVAL_TOP_K,
+    I2T_KB_FAISS_INDEX_PATH, I2T_KB_METADATA_PATH, RETRIEVAL_TOP_N,
     IMAGES_DIR, INFERENCE_DF_PATH, MAX_LENGTH,
     NHEADS, NLAYERS, NUM_WORKERS, PREDICTIONS_PATH, RETRIEVAL_OPENCLIP_MODEL_ID,
-    RUN_MODE, SEED, TEXT_RAG_CAPTION_SORT_BY, TOP_K_CAPTIONS, VISUAL_ENCODER_MODEL, VOCAB_PATH,
+    RUN_MODE, SEED, TEXT_RAG_CAPTION_SORT_BY, CONTEXT_TOP_K, VISUAL_ENCODER_MODEL, VOCAB_PATH,
 )
 from src.shared.cues.encoder import CachedCLIPCueEncoder
 from src.shared.dataset import RawImageDataset
@@ -74,7 +74,7 @@ def main(argv=None):
         itm_scorer = BlipITMScorer(BLIP_ITM_MODEL_ID, accelerator.device) if TEXT_RAG_CAPTION_SORT_BY == "itm" else None
     metadata_columns = ["caption", *FUSION_CUE_COLUMNS] if FUSION_CONTEXT_TYPE != "captions" else ["caption"]
     retriever = OnlineCaptionRetriever(
-        I2T_KB_FAISS_INDEX_PATH, I2T_KB_METADATA_PATH, I2T_RETRIEVAL_TOP_K, TOP_K_CAPTIONS,
+        I2T_KB_FAISS_INDEX_PATH, I2T_KB_METADATA_PATH, RETRIEVAL_TOP_N, CONTEXT_TOP_K,
         TEXT_RAG_CAPTION_SORT_BY, itm_scorer=itm_scorer,
         itm_image_batch_size=BLIP_ITM_IMAGE_BATCH_SIZE, metadata_columns=metadata_columns,
     )
@@ -95,7 +95,7 @@ def main(argv=None):
         fusion_context_type=FUSION_CONTEXT_TYPE,
         cue_type_embedding=SemanticCueFusionTypeCaptioner.cue_type_config,
         fusion_cue_types=list(FUSION_CUE_TYPES) if FUSION_CONTEXT_TYPE != "captions" else None,
-        top_k=TOP_K_CAPTIONS, caption_sort_by=TEXT_RAG_CAPTION_SORT_BY, include_cls_token=False,
+        top_k=CONTEXT_TOP_K, caption_sort_by=TEXT_RAG_CAPTION_SORT_BY, include_cls_token=False,
     )
     saved_config = metadata.get("model_config", {})
     accelerator.print("Checkpoint model_config:")
@@ -118,7 +118,7 @@ def main(argv=None):
         f"Semantic Cue Fusion Type online; seed={SEED}; epoch={epoch}; images={len(test_df)}; "
         f"context={FUSION_CONTEXT_TYPE}; sort={TEXT_RAG_CAPTION_SORT_BY}; "
         f"cue columns={','.join(FUSION_CUE_COLUMNS) if FUSION_CONTEXT_TYPE != 'captions' else 'n/a'}; "
-        f"candidates={I2T_RETRIEVAL_TOP_K}; top K={TOP_K_CAPTIONS}; use_cache={args.use_cache}"
+        f"candidates={RETRIEVAL_TOP_N}; top K={CONTEXT_TOP_K}; use_cache={args.use_cache}"
     )
     timer = InferenceTimer(accelerator)
     timer.start()
@@ -154,7 +154,7 @@ def main(argv=None):
                 "generation_config": {
                     "batch_size_per_gpu": BATCH_SIZE, "num_workers": NUM_WORKERS,
                     "beam_size": BEAM_SIZE, "max_length": MAX_LENGTH, "length_penalty": 1.0,
-                    "candidate_top_k": I2T_RETRIEVAL_TOP_K, "top_k": TOP_K_CAPTIONS,
+                    "candidate_top_k": RETRIEVAL_TOP_N, "top_k": CONTEXT_TOP_K,
                     "caption_sort_by": TEXT_RAG_CAPTION_SORT_BY, "fusion_context_type": FUSION_CONTEXT_TYPE,
                     "cue_type_embedding": SemanticCueFusionTypeCaptioner.cue_type_config,
                     "fusion_cue_types": list(FUSION_CUE_TYPES) if FUSION_CONTEXT_TYPE != "captions" else None,

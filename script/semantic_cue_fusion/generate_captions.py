@@ -25,7 +25,7 @@ from src.shared.config import (
     CUE_TEXT_BATCH_SIZE, FUSION_CONTEXT_TYPE, FUSION_CUE_COLUMNS, FUSION_CUE_TYPES,
     MAX_LENGTH, NHEADS, NLAYERS, NUM_WORKERS, PREDICTIONS_PATH,
     RUN_MODE, TEST_DF_PATH, TEST_I2T_PATH, TEST_VISUAL_FEATURES_PATH,
-    TEXT_RAG_CAPTION_SORT_BY, TOP_K_CAPTIONS, VISUAL_ENCODER_MODEL, VOCAB_PATH,
+    TEXT_RAG_CAPTION_SORT_BY, CONTEXT_TOP_K, VISUAL_ENCODER_MODEL, VOCAB_PATH,
 )
 from src.shared.utils import log_reproducibility, setup_reproducibility
 from src.shared.vocabulary import Vocabulary
@@ -39,7 +39,7 @@ def main() -> None:
     test_df = pd.read_parquet(TEST_DF_PATH)
     dataset = RAGFeatureDataset(
         test_df, TEST_VISUAL_FEATURES_PATH, TEST_I2T_PATH,
-        TOP_K_CAPTIONS, TEXT_RAG_CAPTION_SORT_BY,
+        CONTEXT_TOP_K, TEXT_RAG_CAPTION_SORT_BY,
         fusion_context_type=FUSION_CONTEXT_TYPE, cue_columns=FUSION_CUE_COLUMNS,
     )
     loader = DataLoader(
@@ -68,7 +68,7 @@ def main() -> None:
         f"Semantic Cue Fusion; run mode={RUN_MODE}; epoch={epoch}; CLIP Text={VISUAL_ENCODER_MODEL}; "
         f"context={FUSION_CONTEXT_TYPE}; "
         f"cue types={','.join(FUSION_CUE_TYPES) if FUSION_CONTEXT_TYPE != 'captions' else 'n/a'}; "
-        f"sort={TEXT_RAG_CAPTION_SORT_BY}; top K captions={TOP_K_CAPTIONS}; "
+        f"sort={TEXT_RAG_CAPTION_SORT_BY}; top K captions={CONTEXT_TOP_K}; "
         f"fusion layers={CUE_FUSION_NLAYERS}; cache=lazy CPU RAM per process"
     )
     model, loader = accelerator.prepare(model, loader)
@@ -102,7 +102,7 @@ def main() -> None:
                 "generation_config": {
                     "batch_size_per_gpu": BATCH_SIZE, "num_workers": NUM_WORKERS,
                     "beam_size": BEAM_SIZE, "max_length": MAX_LENGTH, "length_penalty": 1.0,
-                    "top_k": TOP_K_CAPTIONS, "caption_sort_by": TEXT_RAG_CAPTION_SORT_BY,
+                    "top_k": CONTEXT_TOP_K, "caption_sort_by": TEXT_RAG_CAPTION_SORT_BY,
                     "fusion_context_type": FUSION_CONTEXT_TYPE,
                     "fusion_cue_types": list(FUSION_CUE_TYPES) if FUSION_CONTEXT_TYPE != "captions" else None,
                     "fusion_layers": CUE_FUSION_NLAYERS, "cue_text_batch_size": CUE_TEXT_BATCH_SIZE,

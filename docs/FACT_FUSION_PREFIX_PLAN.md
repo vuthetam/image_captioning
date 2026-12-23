@@ -14,7 +14,7 @@ Trạng thái: đã triển khai pipeline riêng; hướng dẫn chạy và ki�
 ## 2. Facts và cấu trúc prefix
 
 - Nhánh fusion giữ nguyên toàn bộ object/attribute/triplet facts, projector, fusion blocks và flag CLS của Fact Fusion.
-- Prefix chỉ lấy `attribute_texts` và `triplet_texts` từ đúng top-k captions được chọn cho fusion. Sort theo `TEXT_RAG_CAPTION_SORT_BY`, sau đó lấy `TOP_K_CAPTIONS`.
+- Prefix chỉ lấy `attribute_texts` và `triplet_texts` từ đúng top-k captions được chọn cho fusion. Sort theo `TEXT_RAG_CAPTION_SORT_BY`, sau đó lấy `CONTEXT_TOP_K`.
 - Trim/gộp whitespace, bỏ chuỗi rỗng, dedup chuỗi trong toàn bộ tập facts bổ sung và giữ thứ tự gặp đầu tiên.
 - Dùng `load_rag_cue_lookup(..., return_indices=True)` một lần; hợp các indices thuộc attributes/triplets và lấy theo thứ tự danh sách facts fusion đã dedup. Một fact thuộc nhiều loại chỉ xuất hiện một lần trong prefix.
 - Dùng `tokenize_cue()` hiện tại: lowercase, dấu `-` thành khoảng trắng, xoá dấu nháy đơn thẳng/cong, tách từ theo tokenizer. Không dùng CLIP tokenizer cho prefix.
@@ -36,10 +36,10 @@ Thêm cấu hình riêng, không dùng chung budget của các pipeline text/fac
 
 ```python
 CUE_PREFIX_TOKENS_PER_CAPTION = int(os.getenv("CUE_PREFIX_TOKENS_PER_CAPTION", "30"))
-MAX_CUE_PREFIX_LENGTH = TOP_K_CAPTIONS * CUE_PREFIX_TOKENS_PER_CAPTION + 1
+MAX_CUE_PREFIX_LENGTH = CONTEXT_TOP_K * CUE_PREFIX_TOKENS_PER_CAPTION + 1
 ```
 
-- `TOP_K_CAPTIONS * CUE_PREFIX_TOKENS_PER_CAPTION` (mặc định `TOP_K_CAPTIONS * 30`) là ngân sách chung sau dedup cho nội dung facts và `<sep>`, không phải giới hạn riêng từng caption.
+- `CONTEXT_TOP_K * CUE_PREFIX_TOKENS_PER_CAPTION` (mặc định `CONTEXT_TOP_K * 30`) là ngân sách chung sau dedup cho nội dung facts và `<sep>`, không phải giới hạn riêng từng caption.
 - `+1` dành cho `<sos>`. Không tính caption và `<eos>` vào ngân sách prefix.
 - Thêm lần lượt từng fact nguyên vẹn; fact tiếp theo làm vượt ngân sách thì dừng. Không cắt giữa fact, không tìm fact ngắn hơn ở phía sau để lấp chỗ trống.
 - Ví dụ top-k=4: prefix tối đa 121 token.
@@ -140,7 +140,7 @@ Ví dụ `.env`:
 ```dotenv
 RUN_MODE=fact_fusion_prefix_itm_42
 SEED=42
-TOP_K_CAPTIONS=4
+CONTEXT_TOP_K=4
 TEXT_RAG_CAPTION_SORT_BY=itm
 CUE_PREFIX_TOKENS_PER_CAPTION=30
 ```

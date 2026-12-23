@@ -24,7 +24,7 @@ from src.shared.config import (
     CUE_TEXT_BATCH_SIZE, FUSION_CONTEXT_TYPE, FUSION_CUE_COLUMNS, FUSION_CUE_TYPES,
     LAST_CHECKPOINT_PATH, LEARNING_RATE, MAX_GRAD_NORM,
     MAX_LENGTH, MIN_LR_RATIO, NHEADS, NLAYERS, NUM_EPOCHS, NUM_WORKERS, RUN_MODE,
-    TEXT_RAG_CAPTION_SORT_BY, TOP_K_CAPTIONS, TRAIN_DF_PATH, TRAIN_I2T_PATH,
+    TEXT_RAG_CAPTION_SORT_BY, CONTEXT_TOP_K, TRAIN_DF_PATH, TRAIN_I2T_PATH,
     TRAIN_VISUAL_FEATURES_PATH, VAL_CAPTION_DF_PATH, VAL_I2T_PATH, VAL_VISUAL_FEATURES_PATH,
     VISUAL_ENCODER_MODEL, VOCAB_PATH, WARMUP_RATIO, WARMUP_START_FACTOR, WEIGHT_DECAY,
 )
@@ -44,12 +44,12 @@ def main() -> None:
     vocab = Vocabulary.load(VOCAB_PATH)
     train_dataset = RAGFeatureCaptionDataset(
         pd.read_parquet(TRAIN_DF_PATH), vocab, TRAIN_VISUAL_FEATURES_PATH, TRAIN_I2T_PATH,
-        MAX_LENGTH, TOP_K_CAPTIONS, TEXT_RAG_CAPTION_SORT_BY,
+        MAX_LENGTH, CONTEXT_TOP_K, TEXT_RAG_CAPTION_SORT_BY,
         fusion_context_type=FUSION_CONTEXT_TYPE, cue_columns=FUSION_CUE_COLUMNS,
     )
     val_dataset = RAGFeatureCaptionDataset(
         pd.read_parquet(VAL_CAPTION_DF_PATH), vocab, VAL_VISUAL_FEATURES_PATH, VAL_I2T_PATH,
-        MAX_LENGTH, TOP_K_CAPTIONS, TEXT_RAG_CAPTION_SORT_BY,
+        MAX_LENGTH, CONTEXT_TOP_K, TEXT_RAG_CAPTION_SORT_BY,
         fusion_context_type=FUSION_CONTEXT_TYPE, cue_columns=FUSION_CUE_COLUMNS,
     )
     train_loader = DataLoader(
@@ -89,7 +89,7 @@ def main() -> None:
         f"context={FUSION_CONTEXT_TYPE}; "
         f"cue types={','.join(FUSION_CUE_TYPES) if FUSION_CONTEXT_TYPE != 'captions' else 'n/a'}; "
         f"cue dim={cue_encoder.output_dim}; sort={TEXT_RAG_CAPTION_SORT_BY}; "
-        f"top K captions={TOP_K_CAPTIONS}; fusion layers={CUE_FUSION_NLAYERS}; "
+        f"top K captions={CONTEXT_TOP_K}; fusion layers={CUE_FUSION_NLAYERS}; "
         f"cache=lazy CPU RAM per process; feature shape={train_dataset.feature_shape}; "
         f"train rows={len(train_dataset):,}; val rows={len(val_dataset):,}; "
         f"batch/GPU={BATCH_SIZE}; global batch={BATCH_SIZE * accelerator.num_processes}; "

@@ -35,7 +35,7 @@ from src.shared.config import (
     TEST_VISUAL_FEATURES_PATH,
     TEXT_RAG_CAPTION_SORT_BY,
     RUN_MODE,
-    TOP_K_CAPTIONS,
+    CONTEXT_TOP_K,
     TOP_K_RAG_IMAGES,
     TRAIN_VISUAL_FEATURES_PATH,
     VOCAB_PATH,
@@ -62,7 +62,7 @@ def main(no_input_image: bool = False) -> None:
         rag_contexts_path=TEST_I2T_PATH,
         related_images_path=TEST_I2I_PATH,
         max_context_length=MAX_CTX_LENGTH,
-        top_k_captions=TOP_K_CAPTIONS,
+        top_k_captions=CONTEXT_TOP_K,
         top_k_images=TOP_K_RAG_IMAGES,
         caption_sort_by=TEXT_RAG_CAPTION_SORT_BY,
     )

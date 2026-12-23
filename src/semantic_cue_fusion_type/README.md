@@ -29,7 +29,7 @@ SEED=42
 FUSION_CONTEXT_TYPE=cues
 FUSION_CUE_TYPES=objects,attributes,triplets
 TEXT_RAG_CAPTION_SORT_BY=itm
-TOP_K_CAPTIONS=4
+CONTEXT_TOP_K=4
 ```
 
 Run the copied scripts in `script/semantic_cue_fusion_type/`:

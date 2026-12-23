@@ -32,7 +32,7 @@ from src.shared.config import (
     TEST_I2T_PATH,
     TEST_VISUAL_FEATURES_PATH,
     TEXT_RAG_CAPTION_SORT_BY,
-    TOP_K_CAPTIONS,
+    CONTEXT_TOP_K,
     VOCAB_PATH,
 )
 from src.shared.utils import log_reproducibility, setup_reproducibility
@@ -55,7 +55,7 @@ def main() -> None:
         TEST_VISUAL_FEATURES_PATH,
         TEST_I2T_PATH,
         MAX_CTX_LENGTH,
-        TOP_K_CAPTIONS,
+        CONTEXT_TOP_K,
         caption_sort_by=TEXT_RAG_CAPTION_SORT_BY,
     )
     test_loader = DataLoader(

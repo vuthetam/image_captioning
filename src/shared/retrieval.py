@@ -19,7 +19,7 @@ class OnlineCaptionRetriever:
     def __init__(self, index_path: Path, metadata_path: Path, candidate_top_k: int, top_k: int,
                  caption_sort_by: str, itm_scorer=None, itm_image_batch_size=2, metadata_columns=None):
         if top_k < 1 or candidate_top_k < top_k:
-            raise ValueError("Require 1 <= TOP_K_CAPTIONS <= I2T_RETRIEVAL_TOP_K.")
+            raise ValueError("Require 1 <= CONTEXT_TOP_K <= RETRIEVAL_TOP_N.")
         if caption_sort_by not in {"clip", "itm"}:
             raise ValueError("caption_sort_by must be 'clip' or 'itm'.")
         if caption_sort_by == "itm" and itm_scorer is None:

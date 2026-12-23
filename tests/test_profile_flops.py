@@ -125,8 +125,8 @@ class ProfileTests(unittest.TestCase):
         self.stack = ExitStack()
         self.addCleanup(self.stack.close)
         for key, value in dict(IMAGES_DIR=self.root, BEAM_SIZE=2, MAX_LENGTH=5, FUSION_CONTEXT_TYPE="cues",
-                               FUSION_CUE_COLUMNS=CUE_COLUMNS, TOP_K_CAPTIONS=2,
-                               I2T_RETRIEVAL_TOP_K=3, TEXT_RAG_CAPTION_SORT_BY="itm").items():
+                               FUSION_CUE_COLUMNS=CUE_COLUMNS, CONTEXT_TOP_K=2,
+                               RETRIEVAL_TOP_N=3, TEXT_RAG_CAPTION_SORT_BY="itm").items():
             self.stack.enter_context(patch.object(script.config, key, value))
 
     def retriever(self, sort_by):
@@ -386,7 +386,7 @@ class ProfileTests(unittest.TestCase):
                                                 script.config.CUE_TEXT_BATCH_SIZE, use_cache=False)
             for key, value in self.model.state_dict().items():
                 torch.testing.assert_close(loaded.model.state_dict()[key], value)
-            with patch.object(script.config, "TOP_K_CAPTIONS", 3):
+            with patch.object(script.config, "CONTEXT_TOP_K", 3):
                 with self.assertRaisesRegex(ValueError, "configuration differs for top_k"):
                     script.load_pipeline(torch.device("cpu"))
             checkpoint["vocab_state"]["itos"] = list(reversed(self.vocab.itos))

@@ -84,7 +84,7 @@ class FactAttributeTests(unittest.TestCase):
                     DROPOUT=0., MAX_LENGTH=6, CTX_NLAYERS=1,
                     CUE_CTX_TOKENS_PER_CAPTION=8, MAX_CUE_CTX_LENGTH=8,
                     CUE_FUSION_NLAYERS=1, CUE_TEXT_BATCH_SIZE=2, VISUAL_ENCODER_MODEL="test/clip",
-                    TEXT_RAG_CAPTION_SORT_BY="itm", TOP_K_CAPTIONS=1,
+                    TEXT_RAG_CAPTION_SORT_BY="itm", CONTEXT_TOP_K=1,
                     VOCAB_PATH=vocabulary().save(root / "vocab.json"),
                     BEST_CHECKPOINT_PATH=root / "best.pth", RUN_MODE="fact_attribute_test",
                 )

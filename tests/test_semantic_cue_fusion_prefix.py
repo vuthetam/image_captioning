@@ -252,7 +252,7 @@ class PrefixScriptTests(unittest.TestCase):
             common = dict(
                 SEED=42, BATCH_SIZE=2, NUM_WORKERS=0, DMODEL=16, NHEADS=2, NLAYERS=2,
                 DROPOUT=0., MAX_LENGTH=6, CUE_FUSION_NLAYERS=1, CUE_TEXT_BATCH_SIZE=2,
-                VISUAL_ENCODER_MODEL="test/clip", TEXT_RAG_CAPTION_SORT_BY="itm", TOP_K_CAPTIONS=1,
+                VISUAL_ENCODER_MODEL="test/clip", TEXT_RAG_CAPTION_SORT_BY="itm", CONTEXT_TOP_K=1,
                 VOCAB_PATH=root / "prefix_vocab.json", MAX_CUE_PREFIX_LENGTH=12, BEST_CHECKPOINT_PATH=root / "best.pth",
                 RUN_MODE="fact_fusion_prefix_test",
             )

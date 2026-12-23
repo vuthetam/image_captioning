@@ -22,7 +22,7 @@ from src.shared.config import (
     BATCH_SIZE, BEAM_SIZE, BEST_CHECKPOINT_PATH, RUN_CHECKPOINT_DIR,
     CUE_TEXT_BATCH_SIZE, MAX_LENGTH, NUM_WORKERS,
     VAL_DF_PATH, VAL_I2T_PATH, VAL_VISUAL_FEATURES_PATH,
-    TEXT_RAG_CAPTION_SORT_BY, TOP_K_CAPTIONS, VISUAL_ENCODER_MODEL,
+    TEXT_RAG_CAPTION_SORT_BY, CONTEXT_TOP_K, VISUAL_ENCODER_MODEL,
 )
 from src.shared.utils import log_reproducibility, setup_reproducibility
 from src.shared.vocabulary import Vocabulary
@@ -43,7 +43,7 @@ def main() -> None:
     val_df = pd.read_parquet(VAL_DF_PATH)
     dataset = RAGFeatureDataset(
         val_df, vocab, VAL_VISUAL_FEATURES_PATH, VAL_I2T_PATH,
-        TOP_K_CAPTIONS, MAX_CUE_PREFIX_LENGTH, TEXT_RAG_CAPTION_SORT_BY,
+        CONTEXT_TOP_K, MAX_CUE_PREFIX_LENGTH, TEXT_RAG_CAPTION_SORT_BY,
     )
     loader = DataLoader(
         dataset, batch_size=BATCH_SIZE, shuffle=False, num_workers=NUM_WORKERS,
@@ -70,7 +70,7 @@ def main() -> None:
         "selection_metric": "CIDEr", "split": "val_grouped", "seed": SEED,
         "validation_path": str(VAL_DF_PATH), "num_images": len(val_df),
         "beam_size": BEAM_SIZE, "max_length": MAX_LENGTH, "length_penalty": 1.0,
-        "caption_sort_by": TEXT_RAG_CAPTION_SORT_BY, "top_k": TOP_K_CAPTIONS,
+        "caption_sort_by": TEXT_RAG_CAPTION_SORT_BY, "top_k": CONTEXT_TOP_K,
     }
     scores_path = RUN_CHECKPOINT_DIR / "checkpoint_scores.json"
     select_best_checkpoint(
