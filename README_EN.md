@@ -316,5 +316,3 @@ python script/shared/evaluate.py
 ## 5. Third-party acknowledgements
 
 CHAIR evaluation uses [the OPERA implementation](https://github.com/shikiw/OPERA/blob/main/chair.py), derived from [the original CHAIR code](https://github.com/LisaAnne/Hallucination). Sources and license notices are documented in [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md); the OPERA MIT license is included in [licenses/OPERA_LICENSE.txt](licenses/OPERA_LICENSE.txt).
-
-When reporting CHAIR results in research, please cite [Object Hallucination in Image Captioning — Rohrbach et al., EMNLP 2018](https://arxiv.org/abs/1809.02156).
