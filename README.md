@@ -316,5 +316,3 @@ python script/shared/evaluate.py
 ## 5. Ghi nhận mã nguồn bên thứ ba
 
 Phần đánh giá CHAIR sử dụng [bản triển khai từ OPERA](https://github.com/shikiw/OPERA/blob/main/chair.py), kế thừa [mã CHAIR gốc](https://github.com/LisaAnne/Hallucination). Nguồn và thông báo giấy phép được ghi trong [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md); giấy phép MIT của OPERA được lưu tại [licenses/OPERA_LICENSE.txt](licenses/OPERA_LICENSE.txt).
-
-Khi báo cáo kết quả CHAIR trong công trình nghiên cứu, vui lòng trích dẫn [Object Hallucination in Image Captioning — Rohrbach et al., EMNLP 2018](https://arxiv.org/abs/1809.02156).
