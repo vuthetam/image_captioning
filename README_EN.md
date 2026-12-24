@@ -1,8 +1,10 @@
-# Image Captioning
+# ViCCap
 
 [Tiếng Việt](README.md) | English
 
-Code for training and evaluating image captioning models with knowledge retrieval.
+**ViCCap** is an image captioning model that combines visual features with semantic cues retrieved from a knowledge base. These cues include objects, attributes associated with objects, and relation triplets, providing additional context for caption generation.
+
+This repository provides the workflow for data preparation, knowledge base construction, and ViCCap training and evaluation, along with a baseline model for comparison.
 
 ## 1. Installation
 
@@ -221,7 +223,7 @@ Replace `<pipeline>` in the commands below with the directory name of the pipeli
 | Pipeline | Directory name |
 | --- | --- |
 | Baseline | `baseline` |
-| Semantic Cue Fusion | `semantic_cue_fusion` |
+| ViCCap | `semantic_cue_fusion` |
 
 `RUN_MODE` names the experiment for checkpoint and result storage; the script path selects the pipeline. Choose a `RUN_MODE` that identifies the pipeline.
 
@@ -310,3 +312,9 @@ python script/shared/evaluate.py
 ```
 
 **Note:** `opera_cli.pkl` is a CHAIR cache reused across evaluations with the same ground-truth data. The trees above use the default paths.
+
+## 5. Third-party acknowledgements
+
+CHAIR evaluation uses [the OPERA implementation](https://github.com/shikiw/OPERA/blob/main/chair.py), derived from [the original CHAIR code](https://github.com/LisaAnne/Hallucination). Sources and license notices are documented in [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md); the OPERA MIT license is included in [licenses/OPERA_LICENSE.txt](licenses/OPERA_LICENSE.txt).
+
+When reporting CHAIR results in research, please cite [Object Hallucination in Image Captioning — Rohrbach et al., EMNLP 2018](https://arxiv.org/abs/1809.02156).

@@ -1,8 +1,10 @@
-# Image Captioning
+# ViCCap
 
 Tiếng Việt | [English](README_EN.md)
 
-Mã nguồn huấn luyện và đánh giá các mô hình sinh mô tả ảnh sử dụng truy hồi tri thức.
+**ViCCap** là mô hình sinh mô tả ảnh kết hợp đặc trưng thị giác với các gợi ý ngữ nghĩa (semantic cues) được truy hồi từ knowledge base. Các cues gồm đối tượng, thuộc tính gắn với đối tượng và bộ ba quan hệ, cung cấp ngữ cảnh bổ sung cho quá trình sinh caption.
+
+Repo cung cấp quy trình chuẩn bị dữ liệu, xây dựng knowledge base, huấn luyện và đánh giá ViCCap, cùng mô hình baseline để đối chiếu.
 
 ## 1. Cài đặt
 
@@ -221,7 +223,7 @@ Thay `<pipeline>` trong các lệnh bên dưới bằng tên thư mục pipeline
 | Pipeline | Tên thư mục |
 | --- | --- |
 | Baseline | `baseline` |
-| Semantic Cue Fusion | `semantic_cue_fusion` |
+| ViCCap | `semantic_cue_fusion` |
 
 `RUN_MODE` là tên thí nghiệm dùng để lưu checkpoint và kết quả; pipeline được chọn bằng đường dẫn script. Nên đặt `RUN_MODE` dễ nhận biết được pipeline.
 
@@ -310,3 +312,9 @@ python script/shared/evaluate.py
 ```
 
 **Ghi chú:** `opera_cli.pkl` là cache CHAIR dùng lại giữa các lần đánh giá trên cùng dữ liệu ground truth. Các cây trên sử dụng đường dẫn mặc định.
+
+## 5. Ghi nhận mã nguồn bên thứ ba
+
+Phần đánh giá CHAIR sử dụng [bản triển khai từ OPERA](https://github.com/shikiw/OPERA/blob/main/chair.py), kế thừa [mã CHAIR gốc](https://github.com/LisaAnne/Hallucination). Nguồn và thông báo giấy phép được ghi trong [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md); giấy phép MIT của OPERA được lưu tại [licenses/OPERA_LICENSE.txt](licenses/OPERA_LICENSE.txt).
+
+Khi báo cáo kết quả CHAIR trong công trình nghiên cứu, vui lòng trích dẫn [Object Hallucination in Image Captioning — Rohrbach et al., EMNLP 2018](https://arxiv.org/abs/1809.02156).

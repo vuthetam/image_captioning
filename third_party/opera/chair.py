@@ -1,4 +1,8 @@
 '''
+Python 3 adaptation: https://github.com/shikiw/OPERA/blob/main/chair.py
+OPERA license: ../../licenses/OPERA_LICENSE.txt
+Source and license notices: ../../THIRD_PARTY_NOTICES.md
+
 Copied from: https://github.com/LisaAnne/Hallucination/blob/master/utils/chair.py
 
 Modified by: Maxlinn
