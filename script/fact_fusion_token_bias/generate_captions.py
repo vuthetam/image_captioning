@@ -24,7 +24,7 @@ from src.shared.config import (
     BATCH_SIZE, BEAM_SIZE, BEST_CHECKPOINT_PATH, DMODEL, DROPOUT, CUE_FUSION_NLAYERS,
     CUE_TEXT_BATCH_SIZE, MAX_LENGTH, NHEADS, NLAYERS, NUM_WORKERS, PREDICTIONS_PATH,
     RUN_MODE, TEST_DF_PATH, TEST_I2T_PATH, TEST_VISUAL_FEATURES_PATH,
-    TEXT_RAG_CAPTION_SORT_BY, CONTEXT_TOP_K, VISUAL_ENCODER_MODEL, VOCAB_PATH,
+    TEXT_RAG_CAPTION_SORT_BY, CONTEXT_TOP_K, VISUAL_ENCODER_MODEL_ID, VOCAB_PATH,
 )
 from src.shared.utils import log_reproducibility, setup_reproducibility
 from src.shared.vocabulary import Vocabulary
@@ -47,7 +47,7 @@ def main() -> None:
     if not BEST_CHECKPOINT_PATH.is_file():
         raise FileNotFoundError(f"Checkpoint not found: {BEST_CHECKPOINT_PATH}")
     with accelerator.main_process_first():
-        cue_encoder = CachedCLIPCueEncoder(VISUAL_ENCODER_MODEL, accelerator.device, CUE_TEXT_BATCH_SIZE)
+        cue_encoder = CachedCLIPCueEncoder(VISUAL_ENCODER_MODEL_ID, accelerator.device, CUE_TEXT_BATCH_SIZE)
     model = FactFusionTokenBiasCaptioner(
         vocab_size=len(vocab), d_model=DMODEL, nheads=NHEADS, nlayers=NLAYERS,
         dropout=DROPOUT, max_length=MAX_LENGTH, pad_idx=vocab.pad_idx(),
@@ -56,7 +56,7 @@ def main() -> None:
     )
     epoch, _, _ = load_checkpoint(BEST_CHECKPOINT_PATH, model)
     accelerator.print(
-        f"Cue Fusion Token Bias; run mode={RUN_MODE}; epoch={epoch}; CLIP Text={VISUAL_ENCODER_MODEL}; "
+        f"Cue Fusion Token Bias; run mode={RUN_MODE}; epoch={epoch}; CLIP Text={VISUAL_ENCODER_MODEL_ID}; "
         f"sort={TEXT_RAG_CAPTION_SORT_BY}; top K captions={CONTEXT_TOP_K}; "
         f"fusion layers={CUE_FUSION_NLAYERS}; cache=lazy CPU RAM per process; "
         f"alpha={model.decoder.alpha.item():.4f}"
@@ -88,7 +88,7 @@ def main() -> None:
                 "checkpoint_path": str(BEST_CHECKPOINT_PATH), "checkpoint_epoch": epoch,
                 "test_df_path": str(TEST_DF_PATH), "visual_features_path": str(TEST_VISUAL_FEATURES_PATH),
                 "rag_contexts_path": str(TEST_I2T_PATH), "vocab_path": str(VOCAB_PATH),
-                "predictions_path": str(PREDICTIONS_PATH), "visual_encoder_model": VISUAL_ENCODER_MODEL,
+                "predictions_path": str(PREDICTIONS_PATH), "visual_encoder_model": VISUAL_ENCODER_MODEL_ID,
                 "generation_config": {
                     "batch_size_per_gpu": BATCH_SIZE, "num_workers": NUM_WORKERS,
                     "beam_size": BEAM_SIZE, "max_length": MAX_LENGTH, "length_penalty": 1.0,

@@ -40,6 +40,8 @@ python -m nltk.downloader punkt_tab averaged_perceptron_tagger_eng wordnet
 
 On Kaggle, after downloading the source code and configuring the project, run `setup_kaggle_env.py` to install dependencies, Java 11, and metric resources.
 
+Copy `.env.example` to `.env` in the project root; the following sections explain which settings to update in this file.
+
 ## 2. Data preparation
 
 1. Visit [COCO Download](https://cocodataset.org/#download) and download **2014 Train images** and **2014 Val images**.
@@ -272,6 +274,8 @@ accelerate launch script/<pipeline>/generate_captions.py
 ```
 
 - Online: extract visual features and retrieve contexts during caption generation.
+
+**Note:** Online caption generation is supported only for `semantic_cue_fusion`; Baseline does not provide this script.
 
 ```bash
 accelerate launch script/<pipeline>/generate_captions_online.py

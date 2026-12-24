@@ -382,7 +382,7 @@ class ProfileTests(unittest.TestCase):
             self.assertEqual(saved, model_config)
             self.assertFalse(loaded.model.training)
             self.assertFalse(any(parameter.requires_grad for parameter in loaded.model.parameters()))
-            cue_factory.assert_called_once_with(script.config.VISUAL_ENCODER_MODEL, torch.device("cpu"),
+            cue_factory.assert_called_once_with(script.config.VISUAL_ENCODER_MODEL_ID, torch.device("cpu"),
                                                 script.config.CUE_TEXT_BATCH_SIZE, use_cache=False)
             for key, value in self.model.state_dict().items():
                 torch.testing.assert_close(loaded.model.state_dict()[key], value)

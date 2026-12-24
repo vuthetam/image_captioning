@@ -31,12 +31,12 @@ safe_mkdir(ARTIFACTS_DIR)
 # ==========================================
 # 2. PRETRAINED ENCODERS
 # ==========================================
-VISUAL_ENCODER_MODEL = os.getenv("VISUAL_ENCODER_MODEL", "openai/clip-vit-base-patch32")
+VISUAL_ENCODER_MODEL_ID = os.getenv("VISUAL_ENCODER_MODEL_ID", "openai/clip-vit-base-patch32")
 RETRIEVAL_OPENCLIP_MODEL_ID = os.getenv("RETRIEVAL_OPENCLIP_MODEL_ID", "hf-hub:apple/DFN5B-CLIP-ViT-H-14")
 BLIP_ITM_MODEL_ID = os.getenv("BLIP_ITM_MODEL_ID", "Salesforce/blip-itm-base-coco")
 
 # Model-specific folder names for features and retrieval artifacts.
-VISUAL_SAFE_NAME = VISUAL_ENCODER_MODEL.replace("/", "-")
+VISUAL_SAFE_NAME = VISUAL_ENCODER_MODEL_ID.replace("/", "-")
 RETRIEVAL_SAFE_NAME = RETRIEVAL_OPENCLIP_MODEL_ID.removeprefix("hf-hub:").replace("/", "-")
 
 # ==========================================
@@ -87,6 +87,7 @@ TEST_IMAGE_EMBEDDINGS_PATH = IMAGE_EMBEDDINGS_DIR / "test_image_embeddings.h5"
 # 5. KNOWLEDGE BASE & SAVED RETRIEVAL CONTEXTS
 # ==========================================
 # FACTUAL graph extraction and caption encoding batches for KB construction.
+SCENE_GRAPH_MODEL = "lizhuang144/flan-t5-base-VG-factual-sg-id"
 SCENE_GRAPH_BATCH_SIZE = int(os.getenv("SCENE_GRAPH_BATCH_SIZE", "64"))
 KB_I2T_INDEX_BATCH_SIZE = int(os.getenv("KB_I2T_INDEX_BATCH_SIZE", "64"))
 KB_DIR = ARTIFACTS_DIR / RETRIEVAL_SAFE_NAME / "kb"
@@ -153,7 +154,7 @@ BEAM_SIZE = int(os.getenv("BEAM_SIZE", "5"))
 RETRIEVAL_TOP_N = int(os.getenv("RETRIEVAL_TOP_N", "10"))
 BLIP_ITM_IMAGE_BATCH_SIZE = int(os.getenv("BLIP_ITM_IMAGE_BATCH_SIZE", "2"))
 TOP_K_RAG_IMAGES = int(os.getenv("TOP_K_RAG_IMAGES", "4"))
-CONTEXT_TOP_K = int(os.getenv("CONTEXT_TOP_K", "4"))
+CONTEXT_TOP_K = int(os.getenv("CONTEXT_TOP_K", "6"))
 TEXT_RAG_CAPTION_SORT_BY = os.getenv("TEXT_RAG_CAPTION_SORT_BY", "itm").strip().lower()
 
 if TEXT_RAG_CAPTION_SORT_BY not in {"itm", "clip"}:

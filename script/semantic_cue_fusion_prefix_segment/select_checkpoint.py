@@ -22,7 +22,7 @@ from src.shared.config import (
     BATCH_SIZE, BEAM_SIZE, BEST_CHECKPOINT_PATH, RUN_CHECKPOINT_DIR,
     CUE_TEXT_BATCH_SIZE, MAX_LENGTH, NUM_WORKERS,
     VAL_DF_PATH, VAL_I2T_PATH, VAL_VISUAL_FEATURES_PATH,
-    TEXT_RAG_CAPTION_SORT_BY, CONTEXT_TOP_K, VISUAL_ENCODER_MODEL,
+    TEXT_RAG_CAPTION_SORT_BY, CONTEXT_TOP_K, VISUAL_ENCODER_MODEL_ID,
 )
 from src.shared.utils import log_reproducibility, setup_reproducibility
 from src.shared.vocabulary import Vocabulary
@@ -50,7 +50,7 @@ def main() -> None:
         pin_memory=True, collate_fn=partial(collate_cue_batch, pad_idx=vocab.pad_idx()),
     )
     with accelerator.main_process_first():
-        cue_encoder = CachedCLIPCueEncoder(VISUAL_ENCODER_MODEL, accelerator.device, CUE_TEXT_BATCH_SIZE)
+        cue_encoder = CachedCLIPCueEncoder(VISUAL_ENCODER_MODEL_ID, accelerator.device, CUE_TEXT_BATCH_SIZE)
     model_config = build_model_config(dataset.feature_shape[-1], cue_encoder.output_dim, vocab)
     model = SemanticCueFusionPrefixSegmentCaptioner(**model_config["model_kwargs"])
     model, loader = accelerator.prepare(model, loader)

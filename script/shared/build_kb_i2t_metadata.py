@@ -17,11 +17,10 @@ from src.shared.config import (
     I2T_KB_MANIFEST_PATH,
     I2T_KB_METADATA_PATH,
     SCENE_GRAPH_BATCH_SIZE,
+    SCENE_GRAPH_MODEL,
     TRAIN_DF_PATH,
 )
 from src.shared.knowledge_graph import CheckedParser, GraphLinearizer
-
-SCENE_GRAPH_MODEL = 'lizhuang144/flan-t5-base-VG-factual-sg-id'
 
 # Fixed extraction protocol, independent of the caption decoder's beam settings.
 PARSING_OPTIONS = dict(beam_size=2, max_input_len=128, max_output_len=256)

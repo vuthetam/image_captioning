@@ -25,7 +25,7 @@ from src.shared.config import (
     MAX_LENGTH, MIN_LR_RATIO, NHEADS, NLAYERS, NUM_EPOCHS, NUM_WORKERS, RUN_MODE,
     TEXT_RAG_CAPTION_SORT_BY, CONTEXT_TOP_K, TRAIN_DF_PATH, TRAIN_I2T_PATH,
     TRAIN_VISUAL_FEATURES_PATH, VAL_CAPTION_DF_PATH, VAL_I2T_PATH, VAL_VISUAL_FEATURES_PATH,
-    VISUAL_ENCODER_MODEL, VOCAB_PATH, WARMUP_RATIO, WARMUP_START_FACTOR, WEIGHT_DECAY,
+    VISUAL_ENCODER_MODEL_ID, VOCAB_PATH, WARMUP_RATIO, WARMUP_START_FACTOR, WEIGHT_DECAY,
 )
 from src.shared.scheduler import create_accelerated_warmup_cosine_scheduler, optimizer_steps
 from src.shared.utils import (
@@ -61,7 +61,7 @@ def main() -> None:
     )
     # Each rank owns a frozen text tower and CPU cache, shared by train and val.
     with accelerator.main_process_first():
-        cue_encoder = CachedCLIPCueEncoder(VISUAL_ENCODER_MODEL, accelerator.device, CUE_TEXT_BATCH_SIZE)
+        cue_encoder = CachedCLIPCueEncoder(VISUAL_ENCODER_MODEL_ID, accelerator.device, CUE_TEXT_BATCH_SIZE)
 
     model = FactTokenRAGCaptioner(
         vocab_size=len(vocab), d_model=DMODEL, nheads=NHEADS, nlayers=NLAYERS,
@@ -84,7 +84,7 @@ def main() -> None:
         accelerator.print(f"Resuming after epoch {start_epoch}; updates={optimizer_steps(lr_schedule)}")
     model, optimizer, scheduler = accelerator.prepare(model, optimizer, lr_schedule)
     accelerator.print(
-        f"Cue Token RAG; run mode={RUN_MODE}; CLIP Text={VISUAL_ENCODER_MODEL}; "
+        f"Cue Token RAG; run mode={RUN_MODE}; CLIP Text={VISUAL_ENCODER_MODEL_ID}; "
         f"cue dim={cue_encoder.output_dim}; sort={TEXT_RAG_CAPTION_SORT_BY}; "
         f"top K captions={CONTEXT_TOP_K}; fusion layers={CUE_FUSION_NLAYERS}; "
         f"cue context budget/caption={CUE_CTX_TOKENS_PER_CAPTION}; max context={MAX_CUE_CTX_LENGTH}; "

@@ -242,7 +242,7 @@ def load_pipeline(device):
     vocab = Vocabulary.load(config.VOCAB_PATH)
     visual = CLIPVisualEncoder(torch_dtype=torch.float32).to(device).eval()
     retrieval = CLIPImageEmbeddingEncoder(device=device, precision="fp32").eval()
-    cues = CachedCLIPCueEncoder(config.VISUAL_ENCODER_MODEL, device, config.CUE_TEXT_BATCH_SIZE, use_cache=False)
+    cues = CachedCLIPCueEncoder(config.VISUAL_ENCODER_MODEL_ID, device, config.CUE_TEXT_BATCH_SIZE, use_cache=False)
     scorer = BlipITMScorer(config.BLIP_ITM_MODEL_ID, device) if config.TEXT_RAG_CAPTION_SORT_BY == "itm" else None
     columns = ["caption", *config.FUSION_CUE_COLUMNS] if config.FUSION_CONTEXT_TYPE != "captions" else ["caption"]
     retriever = OnlineCaptionRetriever(
@@ -258,7 +258,7 @@ def load_pipeline(device):
     model = SemanticCueFusionCaptioner(**kwargs)
     epoch, _, _, metadata = load_checkpoint(config.BEST_CHECKPOINT_PATH, model, return_metadata=True)
     expected = dict(pipeline="semantic_cue_fusion", model_kwargs=kwargs,
-                    visual_encoder_model=config.VISUAL_ENCODER_MODEL, retrieval_model=config.RETRIEVAL_OPENCLIP_MODEL_ID,
+                    visual_encoder_model=config.VISUAL_ENCODER_MODEL_ID, retrieval_model=config.RETRIEVAL_OPENCLIP_MODEL_ID,
                     fusion_context_type=config.FUSION_CONTEXT_TYPE,
                     fusion_cue_types=list(config.FUSION_CUE_TYPES) if config.FUSION_CONTEXT_TYPE != "captions" else None,
                     top_k=config.CONTEXT_TOP_K, caption_sort_by=config.TEXT_RAG_CAPTION_SORT_BY, include_cls_token=False)
@@ -330,7 +330,7 @@ def main(argv=None):
         "images_dir": str(config.IMAGES_DIR), "vocab_path": str(config.VOCAB_PATH),
         "kb_index": str(config.I2T_KB_FAISS_INDEX_PATH), "kb_metadata": str(config.I2T_KB_METADATA_PATH),
         "component_parameters": profiler.get_parameter_counts(),
-        "encoders": {"visual": config.VISUAL_ENCODER_MODEL, "cue_text": config.VISUAL_ENCODER_MODEL,
+        "encoders": {"visual": config.VISUAL_ENCODER_MODEL_ID, "cue_text": config.VISUAL_ENCODER_MODEL_ID,
                      "retrieval": config.RETRIEVAL_OPENCLIP_MODEL_ID,
                      "blip_itm": config.BLIP_ITM_MODEL_ID if profiler.retriever.itm_scorer is not None else None},
         "runtime": {"python": platform.python_version(), "torch": str(torch.__version__),

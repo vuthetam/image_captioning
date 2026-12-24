@@ -25,7 +25,7 @@ from src.shared.config import (
     MAX_LENGTH, MIN_LR_RATIO, NHEADS, NLAYERS, NUM_EPOCHS, NUM_WORKERS, RUN_MODE,
     TEXT_RAG_CAPTION_SORT_BY, CONTEXT_TOP_K, TRAIN_DF_PATH, TRAIN_I2T_PATH,
     TRAIN_VISUAL_FEATURES_PATH,
-    VISUAL_ENCODER_MODEL, VOCAB_PATH, WARMUP_RATIO, WARMUP_START_FACTOR, WEIGHT_DECAY,
+    VISUAL_ENCODER_MODEL_ID, VOCAB_PATH, WARMUP_RATIO, WARMUP_START_FACTOR, WEIGHT_DECAY,
 )
 from src.shared.scheduler import create_accelerated_warmup_cosine_scheduler
 from src.shared.utils import (
@@ -45,7 +45,7 @@ def build_model_config(visual_feature_dim, cue_feature_dim, vocab):
     )
     return {
         "pipeline": "semantic_cue_fusion_type", "seed": SEED, "model_kwargs": model_kwargs,
-        "visual_encoder_model": VISUAL_ENCODER_MODEL,
+        "visual_encoder_model": VISUAL_ENCODER_MODEL_ID,
         "retrieval_model": RETRIEVAL_OPENCLIP_MODEL_ID,
         "rag_contexts_subdir": RAG_CONTEXTS_SUBDIR,
         "fusion_context_type": FUSION_CONTEXT_TYPE,
@@ -76,7 +76,7 @@ def main() -> None:
     )
     # Each rank owns its frozen text tower and lazy CPU cache.
     with accelerator.main_process_first():
-        cue_encoder = CachedCLIPCueEncoder(VISUAL_ENCODER_MODEL, accelerator.device, CUE_TEXT_BATCH_SIZE)
+        cue_encoder = CachedCLIPCueEncoder(VISUAL_ENCODER_MODEL_ID, accelerator.device, CUE_TEXT_BATCH_SIZE)
         
     model_config = build_model_config(train_dataset.feature_shape[-1], cue_encoder.output_dim, vocab)
     model = SemanticCueFusionTypeCaptioner(**model_config["model_kwargs"])

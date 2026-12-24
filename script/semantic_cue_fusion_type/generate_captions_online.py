@@ -29,7 +29,7 @@ from src.shared.config import (
     I2T_KB_FAISS_INDEX_PATH, I2T_KB_METADATA_PATH, RETRIEVAL_TOP_N,
     IMAGES_DIR, INFERENCE_DF_PATH, MAX_LENGTH,
     NHEADS, NLAYERS, NUM_WORKERS, PREDICTIONS_PATH, RETRIEVAL_OPENCLIP_MODEL_ID,
-    RUN_MODE, SEED, TEXT_RAG_CAPTION_SORT_BY, CONTEXT_TOP_K, VISUAL_ENCODER_MODEL, VOCAB_PATH,
+    RUN_MODE, SEED, TEXT_RAG_CAPTION_SORT_BY, CONTEXT_TOP_K, VISUAL_ENCODER_MODEL_ID, VOCAB_PATH,
 )
 from src.shared.cues.encoder import CachedCLIPCueEncoder
 from src.shared.dataset import RawImageDataset
@@ -69,7 +69,7 @@ def main(argv=None):
         visual_encoder = CLIPVisualEncoder(torch_dtype=torch.float32).to(accelerator.device).eval()
         retrieval_encoder = CLIPImageEmbeddingEncoder(device=accelerator.device, precision="fp32").eval()
         cue_encoder = CachedCLIPCueEncoder(
-            VISUAL_ENCODER_MODEL, accelerator.device, CUE_TEXT_BATCH_SIZE, use_cache=args.use_cache,
+            VISUAL_ENCODER_MODEL_ID, accelerator.device, CUE_TEXT_BATCH_SIZE, use_cache=args.use_cache,
         )
         itm_scorer = BlipITMScorer(BLIP_ITM_MODEL_ID, accelerator.device) if TEXT_RAG_CAPTION_SORT_BY == "itm" else None
     metadata_columns = ["caption", *FUSION_CUE_COLUMNS] if FUSION_CONTEXT_TYPE != "captions" else ["caption"]
@@ -91,7 +91,7 @@ def main(argv=None):
     epoch, _, _, metadata = load_checkpoint(BEST_CHECKPOINT_PATH, model, return_metadata=True)
     expected_config = dict(
         pipeline="semantic_cue_fusion_type", model_kwargs=model_kwargs,
-        visual_encoder_model=VISUAL_ENCODER_MODEL, retrieval_model=RETRIEVAL_OPENCLIP_MODEL_ID,
+        visual_encoder_model=VISUAL_ENCODER_MODEL_ID, retrieval_model=RETRIEVAL_OPENCLIP_MODEL_ID,
         fusion_context_type=FUSION_CONTEXT_TYPE,
         cue_type_embedding=SemanticCueFusionTypeCaptioner.cue_type_config,
         fusion_cue_types=list(FUSION_CUE_TYPES) if FUSION_CONTEXT_TYPE != "captions" else None,
@@ -146,7 +146,7 @@ def main(argv=None):
                 "pipeline": "semantic_cue_fusion_type_online", "run_mode": RUN_MODE, "seed": SEED,
                 "checkpoint_path": str(BEST_CHECKPOINT_PATH), "checkpoint_epoch": epoch,
                 "test_df_path": str(INFERENCE_DF_PATH), "images_dir": str(IMAGES_DIR), "vocab_path": str(VOCAB_PATH),
-                "predictions_path": str(PREDICTIONS_PATH), "visual_encoder_model": VISUAL_ENCODER_MODEL,
+                "predictions_path": str(PREDICTIONS_PATH), "visual_encoder_model": VISUAL_ENCODER_MODEL_ID,
                 "retrieval_model": RETRIEVAL_OPENCLIP_MODEL_ID, "kb_index_path": str(I2T_KB_FAISS_INDEX_PATH),
                 "kb_metadata_path": str(I2T_KB_METADATA_PATH),
                 "blip_itm_model_id": BLIP_ITM_MODEL_ID if itm_scorer is not None else None,

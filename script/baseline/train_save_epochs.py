@@ -20,7 +20,7 @@ from src.shared.checkpoint import save_epoch_checkpoint
 from src.shared.config import (
     BATCH_SIZE, DMODEL, DROPOUT, LEARNING_RATE, MAX_GRAD_NORM, MAX_LENGTH, MIN_LR_RATIO,
     NHEADS, NLAYERS, NUM_EPOCHS, NUM_WORKERS, RUN_CHECKPOINT_DIR, RUN_MODE, SEED,
-    TRAIN_DF_PATH, TRAIN_VISUAL_FEATURES_PATH, VISUAL_ENCODER_MODEL, VOCAB_PATH,
+    TRAIN_DF_PATH, TRAIN_VISUAL_FEATURES_PATH, VISUAL_ENCODER_MODEL_ID, VOCAB_PATH,
     WARMUP_RATIO, WARMUP_START_FACTOR, WEIGHT_DECAY,
 )
 from src.shared.scheduler import create_accelerated_warmup_cosine_scheduler
@@ -40,7 +40,7 @@ def build_model_config(visual_feature_dim, vocab):
     )
     return {
         "pipeline": "baseline", "seed": SEED, "model_kwargs": model_kwargs,
-        "visual_encoder_model": VISUAL_ENCODER_MODEL, "include_cls_token": False,
+        "visual_encoder_model": VISUAL_ENCODER_MODEL_ID, "include_cls_token": False,
     }
 
 

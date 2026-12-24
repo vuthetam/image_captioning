@@ -41,6 +41,8 @@ python -m nltk.downloader punkt_tab averaged_perceptron_tagger_eng wordnet
 
 Nếu chạy trên Kaggle, sau khi tải mã nguồn và cấu hình project, chạy script `setup_kaggle_env.py` để cài dependencies, Java 11 và tải tài nguyên cho các metrics.
 
+Sao chép `.env.example` thành `.env` tại thư mục gốc dự án; các phần bên dưới hướng dẫn chỉnh những biến liên quan trong file này.
+
 ## 2. Chuẩn bị dữ liệu
 
 1. Truy cập [COCO Download](https://cocodataset.org/#download), tải **2014 Train images** và **2014 Val images**.
@@ -272,6 +274,8 @@ accelerate launch script/<pipeline>/generate_captions.py
 ```
 
 - Online: trích xuất đặc trưng ảnh và truy hồi context khi sinh caption.
+
+**Ghi chú:** Sinh caption online chỉ hỗ trợ `semantic_cue_fusion`; Baseline chưa có script này.
 
 ```bash
 accelerate launch script/<pipeline>/generate_captions_online.py

@@ -25,5 +25,6 @@ pycocoevalcap
 nltk
 
 matplotlib
+ipykernel
 
 # Metrics also need Java and NLTK data; see setup_kaggle_env.py.

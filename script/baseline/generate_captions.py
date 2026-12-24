@@ -31,7 +31,7 @@ from src.shared.config import (
     RUN_MODE,
     TEST_DF_PATH,
     TEST_VISUAL_FEATURES_PATH,
-    VISUAL_ENCODER_MODEL,
+    VISUAL_ENCODER_MODEL_ID,
     VOCAB_PATH,
 )
 from src.baseline.dataset import FeatureDataset
@@ -99,7 +99,7 @@ def main() -> None:
                 "checkpoint_path": str(BEST_CHECKPOINT_PATH), "checkpoint_epoch": epoch,
                 "test_df_path": str(TEST_DF_PATH), "visual_features_path": str(TEST_VISUAL_FEATURES_PATH),
                 "vocab_path": str(VOCAB_PATH), "predictions_path": str(PREDICTIONS_PATH),
-                "visual_encoder_model": VISUAL_ENCODER_MODEL,
+                "visual_encoder_model": VISUAL_ENCODER_MODEL_ID,
                 "generation_config": {
                     "batch_size_per_gpu": BATCH_SIZE, "num_workers": NUM_WORKERS,
                     "beam_size": BEAM_SIZE, "max_length": MAX_LENGTH, "length_penalty": 1.0,

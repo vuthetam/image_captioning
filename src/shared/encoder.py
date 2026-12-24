@@ -4,7 +4,7 @@ from transformers import CLIPVisionModel
 from torchvision import transforms
 from torchvision.transforms import InterpolationMode
 
-from src.shared.config import VISUAL_ENCODER_MODEL, RETRIEVAL_OPENCLIP_MODEL_ID
+from src.shared.config import VISUAL_ENCODER_MODEL_ID, RETRIEVAL_OPENCLIP_MODEL_ID
 from src.shared.openclip_encoder import load_openclip_retrieval_components
 
 
@@ -24,7 +24,7 @@ def create_clip_transform():
 class CLIPVisualEncoder(nn.Module):
     def __init__(self, **kwargs) -> None:
         super().__init__()
-        clip_model = CLIPVisionModel.from_pretrained(VISUAL_ENCODER_MODEL, **kwargs)
+        clip_model = CLIPVisionModel.from_pretrained(VISUAL_ENCODER_MODEL_ID, **kwargs)
 
         # Support both plain CLIPVisionModel and wrappers that expose .vision_model.
         self.backbone = getattr(clip_model, "vision_model", clip_model)
