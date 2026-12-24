@@ -1,8 +1,14 @@
 import os
 import importlib
 import subprocess
+import sys
 import zipfile
 from pathlib import Path
+
+subprocess.run([
+    sys.executable, "-m", "pip", "install", "-q",
+    "h5py", "pycocoevalcap", "nltk>=3.9", "tqdm", "open_clip_torch", "faiss-cpu",
+], check=True)
 
 import nltk
 
@@ -66,4 +72,4 @@ for filename in [
 
     assert zipfile.is_zipfile(jar_path), f"Invalid JAR: {jar_path}"
 
-print("Java 11 and resources for CHAIR and SPICE are ready.")
+print("Python dependencies, Java 11 and resources for CHAIR and SPICE are ready.")

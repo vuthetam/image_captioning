@@ -41,7 +41,7 @@ accelerate launch script/semantic_cue_fusion_type/generate_captions.py
 ```
 
 `train.py` retains validation-loss checkpoint selection. For raw-image inference,
-use `generate_captions_online.py` with `INFERENCE_DF_PATH`, `IMAGES_PATH`, and the
+use `generate_captions_online.py` with `INFERENCE_DF_PATH`, `IMAGES_DIR`, and the
 same model/context configuration as training. `--use-cache` is optional as before.
 
 Validation: `python -m unittest tests.test_semantic_cue_fusion_type -v`.

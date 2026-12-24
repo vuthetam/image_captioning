@@ -26,4 +26,4 @@ nltk
 
 matplotlib
 
-# Metrics also need Java and NLTK data; see setup_kaggle_metrics.py.
+# Metrics also need Java and NLTK data; see setup_kaggle_env.py.

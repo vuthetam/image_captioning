@@ -45,7 +45,7 @@ RETRIEVAL_SAFE_NAME = RETRIEVAL_OPENCLIP_MODEL_ID.removeprefix("hf-hub:").replac
 DATASET_COCO_PATH = Path(os.getenv(
     "DATASET_COCO_PATH", str(ROOT_DIR / "dataset" / "mscoco" / "dataset_coco.json"),
 ))
-IMAGES_DIR = Path(os.getenv("IMAGES_PATH", str(ROOT_DIR / "dataset" / "mscoco" / "images")))
+IMAGES_DIR = Path(os.getenv("IMAGES_DIR", str(ROOT_DIR / "dataset" / "mscoco" / "images")))
 COCO_ANNOTATIONS_DIR = Path(os.getenv("COCO_ANNOTATIONS_DIR", str(DATASET_COCO_PATH.parent / "annotations")))
 
 # Caption-level training/validation and image-level validation/test splits.

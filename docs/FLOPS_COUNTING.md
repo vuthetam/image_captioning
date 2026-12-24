@@ -1,6 +1,42 @@
-# ExtendedFlopCounterMode
+# Đếm FLOPs
 
-Tiện ích nằm tại `src/shared/flop_counter.py`. Dùng cho **ước lượng FLOPs inference** trên một batch đại diện; không tự chạy train, inference hoặc sửa mô hình.
+Tiếng Việt | [English](FLOPS_COUNTING_EN.md)
+
+`ExtendedFlopCounterMode` trong `src/shared/flop_counter.py` mở rộng `FlopCounterMode` của PyTorch để ước lượng FLOPs khi inference. Công thức có sẵn của PyTorch được giữ nguyên; phần bổ sung chỉ áp dụng cho từng counter, không thay đổi registry toàn cục.
+
+## Các phép được bổ sung
+
+- Các phép số học từng phần tử, activation, softmax, log-softmax, LayerNorm, sum, mean và L2 norm.
+- Native multi-head self-attention; với fused SDPA, bổ sung chi phí scale, softmax và additive mask khi cần, tránh tính lại phép nhân ma trận đã có.
+- Bias của convolution và các phép bias, scale trong `addmm`/`baddbmm`.
+
+Handler cụ thể phụ thuộc vào các công thức sẵn có trong phiên bản PyTorch đang chạy.
+
+## Cách tính
+
+Một phép nhân và một phép cộng tính là **2 FLOPs**. Mỗi phép số học scalar, phép so sánh và các hàm như exp, log, sqrt được quy ước là một FLOP. Đây là ước lượng toán học, không phải số instruction GPU.
+
+Với **N** phần tử và **R** hàng được chuẩn hoá:
+
+| Phép toán | Công thức phép toán | FLOPs |
+| --- | --- | ---: |
+| Cộng, trừ, nhân, chia hoặc ReLU | Ví dụ: \(x+y\) hoặc \(\max(x, 0)\) | N |
+| Sigmoid | \(\sigma(x)=1/(1+e^{-x})\) | 4N |
+| SiLU | \(x\,\sigma(x)\) | 5N |
+| GELU chính xác | \(\frac{x}{2}[1+\operatorname{erf}(x/\sqrt{2})]\) | 5N |
+| GELU xấp xỉ tanh | \(\frac{x}{2}[1+\tanh(\sqrt{2/\pi}(x+0.044715x^3))]\) | 9N |
+| Softmax | \(e^{x_i-m}/\sum_j e^{x_j-m}\), với \(m=\max_j x_j\) | 5N − 2R |
+| Log-softmax | \((x_i-m)-\log\sum_j e^{x_j-m}\) | 5N − R |
+| LayerNorm | \(y_i=(x_i-\mu)/\sqrt{\sigma^2+\epsilon}\), có thể thêm \(\gamma y_i+\beta\) | Không affine: 5N + 2R; có weight và bias: 7N + 2R |
+| Sum | \(\sum_i x_i\) | N − R |
+| Mean | \(\frac{1}{n}\sum_i x_i\) | N |
+| L2 vector norm | \(\sqrt{\sum_i x_i^2}\) | 2N |
+
+Attention được tính theo kích thước dense; causal mask và padding mask không làm giảm số phép tính. Các công thức này áp dụng cho inference; fused attention có dropout khác 0 chưa được hỗ trợ.
+
+## Sử dụng
+
+`model.eval()` trước khi đo và dùng batch đại diện:
 
 ```python
 import torch
@@ -10,64 +46,15 @@ model.eval()
 with torch.no_grad(), ExtendedFlopCounterMode(display=False) as counter:
     output = model(...)
 
-print(counter.get_total_flops() / 1e9)
-print(counter.get_breakdown())
-print(counter.get_flop_counts())
-print(counter.get_unhandled_ops())
+print(counter.get_breakdown())      # FLOPs gốc, bổ sung và tổng
+print(counter.get_flop_counts())    # Theo module và toán tử
+print(counter.get_unhandled_ops())  # Toán tử chưa có công thức
 ```
 
-- `get_total_flops()`: tổng FLOPs đã gồm phần bổ sung.
-- `get_breakdown()`: `pytorch_flops`, `additional_flops`, `total_flops`. Phần gốc là số do các công thức PyTorch hiện có trả về; phần bổ sung gồm handler mới và chi phí phụ bên trong kernel fused.
-- `get_flop_counts()`: FLOPs theo module và toán tử, đã gồm phần bổ sung. Tổng module cha chứa các module con; không cộng Global, cha và con lại với nhau.
-- `get_unhandled_ops()`: các toán tử có tensor floating-point nhưng chưa có công thức. Danh sách này bao gồm cả view/copy/embedding lookup, nên không đồng nghĩa mọi mục đều thiếu FLOPs số học. FAISS hoặc xử lý ngoài PyTorch không xuất hiện trong danh sách này.
+Tổng của module cha đã bao gồm module con, nên không cộng chúng lại. Danh sách toán tử chưa hỗ trợ cũng có thể chứa các phép không phát sinh FLOPs số học, như reshape hoặc lookup.
 
-Mỗi counter giữ registry riêng. Không sửa registry toàn cục hoặc công thức gốc của PyTorch. Các số bổ sung được tích luỹ riêng, đồng thời đưa vào tổng theo module. Riêng native MHA trước đây hoàn toàn không được đếm, nên toàn bộ chi phí native MHA thuộc `additional_flops`.
-
-## Quy ước tính
-
-Đây là quy ước toán học công khai của tiện ích, không phải số instruction GPU. Một phép nhân và một phép cộng là hai FLOPs. Mỗi phép toán scalar, exp/log/sqrt/rsqrt/erf/tanh, và phép so sánh trong activation/softmax được quy ước một đơn vị. `pow` là một primitive, không mô phỏng instruction của hàm mũ.
-
-Với `N` phần tử và `R` hàng:
-
-| Phép toán                                 |                                 Chi phí |
-| ----------------------------------------- | --------------------------------------: |
-| Cộng/trừ/nhân/chia, exp/log, ReLU         | N; cộng/trừ có alpha khác 1 tính thêm N |
-| Sigmoid                                   |                                      4N |
-| SiLU                                      |                                      5N |
-| GELU chính xác dùng erf                   |                                      5N |
-| GELU xấp xỉ tanh                          |                                      9N |
-| QuickGELU được biểu diễn bằng mul/sigmoid |                                      6N |
-| Stable softmax                            |                                 5N − 2R |
-| Stable log-softmax                        |                                  5N − R |
-| LayerNorm không affine                    |                                 5N + 2R |
-| LayerNorm có weight và bias               |                                 7N + 2R |
-| Sum reduction                             |                                   N − R |
-| Mean reduction                            |                                       N |
-| L2 vector norm                            |                                      2N |
-
-LayerNorm được tính theo mean, center, square, mean của variance, cộng epsilon, rsqrt, chuẩn hoá và affine. Công thức đã được đối chiếu với phép viết tường minh bằng các toán tử này. Norm với `ord` khác 2 chưa hỗ trợ và báo lỗi rõ ràng.
-
-## Attention và phép tính fused
-
-- Native MHA dense, batch-first, self-attention: tính Q/K/V projection, output projection, hai phép nhân attention, projection biases, scale và softmax. Nếu trả attention weights trung bình qua heads thì tính thêm phép mean này.
-- SDPA GPU đã có công thức nhân ma trận: giữ nguyên công thức, chỉ cộng chi phí scale, softmax và floating additive mask. Không đếm lại phần nhân ma trận.
-- CPU flash SDPA: thêm công thức đầy đủ nếu phiên bản PyTorch chưa có; nếu đã có công thức gốc thì chỉ cộng phần phụ.
-- Bias và alpha/beta epilogue của addmm/baddbmm, cùng bias convolution, được cộng riêng vì công thức gốc trong môi trường đã kiểm tra chưa tính chúng.
-- Attention dùng quy ước dense cho causal/padding masks: không giảm chi phí theo số token bị mask. Scale được quy ước một phép nhân cho mỗi attention score, độc lập với cách kernel vật lý thực hiện scale.
-- Dropout trong fused attention phải bằng 0; tiện ích báo lỗi nếu dùng đường được bổ sung với dropout khác 0.
-
-## Phạm vi và giới hạn
-
-Không phải bộ đếm toàn bộ instruction. Top-k, argmax, indexing, lookup, copy và I/O không được quy đổi thành FLOPs số học của mạng. Các phần này vẫn cần đo latency nếu báo cáo thời gian toàn pipeline.
-
-FAISS, NumPy và PIL chạy ngoài dispatcher PyTorch nên không được tự đếm. Custom kernels, variable-length/nested attention, backward hoặc toán tử mới có thể chưa được bao phủ; cần kiểm tra `get_unhandled_ops()` và các kernel thực thi trên môi trường đích.
-
-Đã kiểm tra local với PyTorch 2.6.0+cu124, CPU và GTX 1650, FP32/no_grad. Không đảm bảo mọi kernel/phiên bản mới giữ nguyên cách hạ toán tử. Cần chạy lại test khi đổi môi trường, đặc biệt trước khi báo cáo trên Kaggle.
-
-Tests nhẹ, không cần dữ liệu/model download:
+FAISS, NumPy, PIL, I/O, truyền dữ liệu và các kernel ngoài PyTorch không được tự đếm. Cần kiểm tra toán tử chưa hỗ trợ và chạy lại test trên môi trường đo, vì độ bao phủ phụ thuộc phiên bản PyTorch:
 
 ```bash
-python -m unittest tests.test_flop_counter -v
+python -m unittest discover -s tests -p "test_flop_counter.py" -v
 ```
-
-Audit local còn kiểm tra CLIP Image, CLIP Text và BLIP ITM bằng weights thật đã có sẵn; OpenCLIP chỉ được thử trên cùng lớp triển khai với model thu nhỏ. Kết quả và script audit lưu ở `artifacts/flop_counter_audit/extended_results.json` và `verify_extended.py`. Đây là dữ liệu kiểm tra độ bao phủ, không phải bảng benchmark chính thức.
