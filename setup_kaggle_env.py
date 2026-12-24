@@ -8,6 +8,12 @@ from pathlib import Path
 subprocess.run([
     sys.executable, "-m", "pip", "install", "-q",
     "h5py", "pycocoevalcap", "nltk>=3.9", "tqdm", "open_clip_torch", "faiss-cpu",
+    "simplenlg",
+], check=True)
+
+# Avoid the optional DiscoSG dependency downgrading Kaggle's PyTorch installation.
+subprocess.run([
+    sys.executable, "-m", "pip", "install", "-q", "--no-deps", "FactualSceneGraph==0.7.3",
 ], check=True)
 
 import nltk
